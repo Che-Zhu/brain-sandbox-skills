@@ -29,6 +29,7 @@
         "type",
         "github_url",
         "repo",
+        "branch",
         "ref",
         "work_dir"
       ],
@@ -47,6 +48,10 @@
           "type": "string",
           "minLength": 1
         },
+        "branch": {
+          "type": "string",
+          "minLength": 1
+        },
         "ref": {
           "type": "string",
           "minLength": 1
@@ -60,7 +65,6 @@
     "mode": {
       "type": "string",
       "enum": [
-        "reuse-image",
         "build-required"
       ]
     },

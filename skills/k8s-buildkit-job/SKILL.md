@@ -26,7 +26,7 @@ sealos-deploy
 This skill does:
 
 - read `.sealos/build-request.json`
-- skip builds when `mode` is `reuse-image`
+- skip builds when `mode` is `reuse-image` for legacy callers only
 - create Kubernetes Secrets for GHCR Docker auth
 - create a unique temporary BuildKit daemon Job and Service for each build
 - run that temporary Job in the same namespace and service-account context as the current sandbox when it can be resolved
@@ -43,6 +43,8 @@ This skill does not:
 - modify `.sealos/template/index.yaml`
 - deploy to Sealos
 - run or manage a persistent shared `buildkitd` service
+
+For the current `sealos-deploy` GHCR image flow, requests must use `mode=build-required`; `reuse-image` cannot satisfy the final deployment output contract.
 
 ## Important Model
 

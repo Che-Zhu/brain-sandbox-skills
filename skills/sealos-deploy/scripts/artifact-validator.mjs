@@ -14,6 +14,7 @@ const SCHEMA_FILES = {
   'build-request': 'build-request.schema.json',
   'build-result': { dir: BUILDKIT_SCHEMA_DIR, file: 'build-result.schema.json' },
   'delivery-manifest': 'delivery-manifest.schema.json',
+  'deployment-output': 'deployment-output.schema.json',
 }
 
 function isPlainObject(value) {
@@ -259,22 +260,29 @@ function validateAnalysisSemantics(data, errors) {
   }
 }
 
+function validateConfigSemantics(data, errors) {
+  if (
+    typeof data.target_image === 'string' &&
+    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.target_image)
+  ) {
+    pushError(errors, '$.target_image', 'must be a tagged ghcr.io image reference')
+  }
+}
+
 function validateBuildRequestSemantics(data, errors) {
   const { mode, image, build, source } = data
 
-  if (mode === 'reuse-image') {
-    if (typeof image.image_ref !== 'string' || image.image_ref.length === 0) {
-      pushError(errors, '$.image.image_ref', 'must be a non-empty image reference when mode is reuse-image')
-    }
-
-    if (image.target_image !== null) {
-      pushError(errors, '$.image.target_image', 'must be null when mode is reuse-image')
-    }
+  if (mode !== 'build-required') {
+    pushError(errors, '$.mode', 'must be build-required for the GHCR deployment image flow')
   }
 
   if (mode === 'build-required') {
     if (typeof image.target_image !== 'string' || image.target_image.length === 0) {
       pushError(errors, '$.image.target_image', 'must be a non-empty image reference when mode is build-required')
+    }
+
+    if (image.image_ref !== null) {
+      pushError(errors, '$.image.image_ref', 'must be null before the BuildKit push resolves the image')
     }
   }
 
@@ -285,6 +293,13 @@ function validateBuildRequestSemantics(data, errors) {
     if (typeof imageRef === 'string' && !imageRef.includes(':')) {
       pushError(errors, pointer, 'must include an explicit image tag')
     }
+  }
+
+  if (
+    typeof image.target_image === 'string' &&
+    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(image.target_image)
+  ) {
+    pushError(errors, '$.image.target_image', 'must be a tagged ghcr.io image reference')
   }
 
   if (!isSafeRelativePath(build.context_path)) {
@@ -307,6 +322,10 @@ function validateBuildRequestSemantics(data, errors) {
     pushError(errors, '$.source.repo', 'must be set so image naming and build traceability can use owner/repo metadata')
   }
 
+  if (typeof source.branch !== 'string' || source.branch.length === 0) {
+    pushError(errors, '$.source.branch', 'must be set to the requested branch or ref')
+  }
+
   if (source.ref === 'HEAD') {
     pushError(errors, '$.source.ref', 'must be resolved to a concrete commit SHA')
   }
@@ -321,8 +340,39 @@ function validateBuildRequestSemantics(data, errors) {
 }
 
 function validateBuildResultSemantics(data, errors) {
+  if (data.mode !== 'build-required') {
+    pushError(errors, '$.mode', 'must be build-required for the GHCR deployment image flow')
+  }
+
   if (typeof data.image?.image_ref === 'string' && !data.image.image_ref.includes(':')) {
     pushError(errors, '$.image.image_ref', 'must include an explicit image tag')
+  }
+
+  if (
+    typeof data.image?.image_ref === 'string' &&
+    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.image.image_ref)
+  ) {
+    pushError(errors, '$.image.image_ref', 'must be a tagged ghcr.io image reference')
+  }
+
+  if (typeof data.source?.branch !== 'string' || data.source.branch.length === 0) {
+    pushError(errors, '$.source.branch', 'must be set to the requested branch or ref')
+  }
+
+  if (data.status === 'succeeded') {
+    if (!isPlainObject(data.kubernetes)) {
+      pushError(errors, '$.kubernetes', 'must be present when status is succeeded')
+    }
+
+    if (Object.prototype.hasOwnProperty.call(data, 'error')) {
+      pushError(errors, '$.error', 'must not be present when status is succeeded')
+    }
+  }
+
+  if (data.status === 'failed') {
+    if (!isPlainObject(data.error)) {
+      pushError(errors, '$.error', 'must be present when status is failed')
+    }
   }
 }
 
@@ -334,6 +384,7 @@ function validateDeliveryManifestSemantics(data, errors) {
     '.sealos/build-request.json',
     '.sealos/build-result.json',
     '.sealos/template/index.yaml',
+    '.sealos/deployment-output.json',
   ]) {
     if (!artifactSet.has(requiredArtifact)) {
       pushError(errors, '$.artifacts', `must include ${requiredArtifact}`)
@@ -351,14 +402,45 @@ function validateDeliveryManifestSemantics(data, errors) {
   if (!artifactSet.has(data.build_result_path)) {
     pushError(errors, '$.build_result_path', 'must be present in artifacts')
   }
+
+  if (!artifactSet.has(data.deployment_output_path)) {
+    pushError(errors, '$.deployment_output_path', 'must be present in artifacts')
+  }
+}
+
+function validateDeploymentOutputSemantics(data, errors) {
+  if (data.status === 'succeeded') {
+    if (typeof data.image !== 'string' || !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.image)) {
+      pushError(errors, '$.image', 'must be a tagged ghcr.io image when status is succeeded')
+    }
+
+    if (data.message !== 'Deployment image pushed to GHCR') {
+      pushError(errors, '$.message', 'must equal "Deployment image pushed to GHCR" when status is succeeded')
+    }
+
+    if (data.error !== null) {
+      pushError(errors, '$.error', 'must be null when status is succeeded')
+    }
+  }
+
+  if (data.status === 'failed') {
+    if (data.image !== null) {
+      pushError(errors, '$.image', 'must be null when status is failed')
+    }
+
+    if (typeof data.error !== 'string' || data.error.length === 0) {
+      pushError(errors, '$.error', 'must be a non-empty string when status is failed')
+    }
+  }
 }
 
 const SEMANTIC_VALIDATORS = {
-  config: () => {},
+  config: validateConfigSemantics,
   analysis: validateAnalysisSemantics,
   'build-request': validateBuildRequestSemantics,
   'build-result': validateBuildResultSemantics,
   'delivery-manifest': validateDeliveryManifestSemantics,
+  'deployment-output': validateDeploymentOutputSemantics,
 }
 
 export function inferArtifactKind(filePath) {
@@ -374,6 +456,8 @@ export function inferArtifactKind(filePath) {
       return 'build-result'
     case 'delivery-manifest.json':
       return 'delivery-manifest'
+    case 'deployment-output.json':
+      return 'deployment-output'
     default:
       return null
   }

@@ -7,6 +7,14 @@ import {
   validateArtifactFile,
 } from './artifact-validator.mjs'
 
+const REQUIRED_ARTIFACTS = [
+  'analysis.json',
+  'build-request.json',
+  'build-result.json',
+  'deployment-output.json',
+  'delivery-manifest.json',
+]
+
 function collectProjectArtifacts(workDir) {
   const sealosDir = path.join(workDir, '.sealos')
   const candidates = [
@@ -14,6 +22,7 @@ function collectProjectArtifacts(workDir) {
     path.join(sealosDir, 'analysis.json'),
     path.join(sealosDir, 'build-request.json'),
     path.join(sealosDir, 'build-result.json'),
+    path.join(sealosDir, 'deployment-output.json'),
     path.join(sealosDir, 'delivery-manifest.json'),
   ]
 
@@ -24,6 +33,19 @@ function collectProjectArtifacts(workDir) {
       kind: inferArtifactKind(candidate),
     }))
     .filter((entry) => entry.kind)
+}
+
+function missingRequiredArtifacts(workDir) {
+  const sealosDir = path.join(workDir, '.sealos')
+  return REQUIRED_ARTIFACTS
+    .map((fileName) => path.join(sealosDir, fileName))
+    .filter((candidate) => !fs.existsSync(candidate))
+    .map((candidate) => ({
+      file: candidate,
+      kind: inferArtifactKind(candidate),
+      valid: false,
+      errors: [{ path: '$', message: 'required artifact is missing' }],
+    }))
 }
 
 function printAndExit(result, code) {
@@ -46,15 +68,18 @@ if (args[0] === '--dir') {
     printAndExit({ valid: false, error: 'Missing work directory after --dir' }, 1)
   }
 
-  const results = collectProjectArtifacts(path.resolve(workDir)).map(({ kind, file }) => ({
+  const resolvedWorkDir = path.resolve(workDir)
+  const results = collectProjectArtifacts(resolvedWorkDir).map(({ kind, file }) => ({
     file,
     ...validateArtifactFile(kind, file),
   }))
+  const missing = missingRequiredArtifacts(resolvedWorkDir)
+  const allResults = [...results, ...missing]
 
   printAndExit({
-    valid: results.every((entry) => entry.valid),
-    results,
-  }, results.every((entry) => entry.valid) ? 0 : 1)
+    valid: allResults.every((entry) => entry.valid),
+    results: allResults,
+  }, allResults.every((entry) => entry.valid) ? 0 : 1)
 }
 
 let kind

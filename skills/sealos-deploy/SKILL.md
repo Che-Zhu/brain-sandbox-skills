@@ -1,23 +1,55 @@
 ---
 name: sealos-deploy
-description: Prepare and build the current workspace or a GitHub project for Sealos Cloud inside a sandboxed workflow. The skill assesses readiness, detects reusable images, reuses or generates Dockerfiles, resolves image builds through a sandbox BuildKit daemon when needed, and creates Sealos templates. Use when user says "deploy to sealos", "prepare this project for sealos", or asks to containerize a project for Sealos. Also triggers on "/sealos-deploy".
-compatibility: git is required. Node.js 18+ is recommended for helper scripts. buildctl, kubectl, and GITHUB_TOKEN are required only when the pipeline needs a Kubernetes BuildKit build. Build-time Kubernetes access must come from the sandbox-provided kubeconfig and current service account in the active namespace. This version does not require Sealos auth prompts, local Docker daemon access, or direct deploy access.
+description: Prepare and build a GitHub repository branch for Sealos Cloud inside a sandboxed workflow. The skill expects a Repository, branch, and GitHub token; it assesses readiness, generates or reuses Dockerfiles, pushes a deployment image to GHCR through a sandbox BuildKit daemon, and returns a compact deployment image result. Use when user says "deploy to sealos", "prepare this project for sealos", or asks to containerize a project for Sealos. Also triggers on "/sealos-deploy".
+compatibility: git is required. Node.js 18+ is recommended for helper scripts. buildctl, kubectl, and a GitHub token with GHCR package write access are required when the pipeline must push a deployment image. Build-time Kubernetes access must come from the sandbox-provided kubeconfig and current service account in the active namespace. This version does not require Sealos auth prompts, local Docker daemon access, or direct deploy access.
 metadata:
   author: labring
 ---
 
 # Sealos Deploy
 
-Prepare the current workspace or a GitHub project for Sealos Cloud without requiring direct Sealos login or local Docker builds.
+Prepare a GitHub repository branch for Sealos Cloud without requiring direct Sealos login or local Docker builds.
+
+## Input Contract
+
+This skill can expect the caller to provide these three inputs:
+
+```json
+{
+  "repository": "owner/repo or https://github.com/owner/repo",
+  "branch": "branch-name",
+  "github_token": "GitHub token with GHCR package write access"
+}
+```
+
+The token may be supplied as the `GITHUB_TOKEN` environment variable instead of being printed in the prompt. Never echo, log, persist, or include the token in generated artifacts.
+
+`repository` is required for image naming and traceability. `branch` is required for source checkout and must be resolved to a concrete commit SHA before writing build artifacts. `github_token` is required when the skill must push a new GHCR image.
+
+## Output Contract
+
+The final response must be exactly one JSON object with this shape:
+
+```json
+{
+  "status": "succeeded",
+  "image": "ghcr.io/owner/repo:tag",
+  "message": "Deployment image pushed to GHCR",
+  "error": null
+}
+```
+
+On failure, set `status` to `"failed"`, set `image` to `null`, use a concise human-readable `message`, and put the actionable error string in `error`.
 
 This version of `sealos-deploy` is a sandbox-first workflow:
 
 1. inspect and score the project
-2. detect reusable container images
-3. reuse, repair, or generate a Dockerfile
+2. repair or generate a Dockerfile
+3. confirm sandbox-local build inputs
 4. write `.sealos/build-request.json`
-5. either reuse an existing image or run a sandbox BuildKit build through `k8s-buildkit-job`
-6. generate `.sealos/template/index.yaml`
+5. run a sandbox BuildKit build through `k8s-buildkit-job`
+6. push the deployment image to GHCR
+7. write `.sealos/deployment-output.json`
 
 It does not:
 
@@ -33,12 +65,12 @@ If any future phase or downstream skill uses `kubectl`, it must use the sandbox-
 ## Usage
 
 ```text
-/sealos-deploy [github-url]
+/sealos-deploy <repository> <branch>
 ```
 
-If the argument is omitted, resolve the current workspace first. When the current workspace is already the target git repository, build from that sandbox-local path instead of recloning. If a GitHub URL is provided explicitly, clone it to a temporary working directory and continue from there.
+The caller may pass `repository` as `owner/repo`, `https://github.com/owner/repo`, or a git SSH URL. Checkout the requested `branch` into a sandbox-local working directory before pipeline execution. When the current workspace is already the target repository and branch, use that sandbox-local path instead of recloning.
 
-The downstream BuildKit executor builds from the sandbox-local filesystem in `source.work_dir`. GitHub URL, repo, and ref fields are still recorded for traceability and image naming, but the build does not pull Dockerfiles from GitHub at execution time.
+The downstream BuildKit executor builds from the sandbox-local filesystem in `source.work_dir`. Repository, branch, and ref fields are recorded for traceability and image naming, but the build does not pull Dockerfiles from GitHub at execution time.
 
 ## Quick Start
 
@@ -68,7 +100,7 @@ Located in `scripts/` within this skill directory (`<SKILL_DIR>/scripts/`):
 | Script | Usage | Purpose |
 |--------|-------|---------|
 | `score-model.mjs` | `node score-model.mjs <repo-dir>` | Deterministic readiness scoring (0-12) |
-| `detect-image.mjs` | `node detect-image.mjs <github-url> [work-dir]` or `node detect-image.mjs <work-dir>` | Detect existing Docker Hub or GHCR images |
+| `write-deployment-output.mjs` | `node write-deployment-output.mjs --build-result <file> --out <file>` | Write the final compact deployment output JSON |
 | `validate-artifacts.mjs` | `node validate-artifacts.mjs --dir <work-dir>` | Validate `.sealos` JSON artifacts against enforced schemas |
 
 All scripts output JSON. Run via Bash and parse the result.
@@ -80,7 +112,7 @@ This skill references co-installed internal skills on demand:
 ```text
 <SKILL_DIR>/../
 ├── sealos-deploy/           ← this skill (user entry point)
-├── dockerfile-skill/        ← Phase 3: Dockerfile generation knowledge
+├── dockerfile-skill/        ← Phase 2: Dockerfile generation knowledge
 ├── k8s-buildkit-job/        ← Phase 4: sandbox BuildKit execution
 ├── cloud-native-readiness/  ← Phase 1: assessment criteria
 └── docker-to-sealos/        ← Phase 5: Sealos template rules
@@ -92,16 +124,16 @@ This skill references co-installed internal skills on demand:
 |-------|--------|-----------|
 | 0 — Preflight | Capability scan, project resolution, sandbox assumptions | Entry blockers resolved |
 | 1 — Assess | Analyze deployability and write `analysis.json` | Score too low → stop |
-| 2 — Detect | Find reusable amd64 image | Found → build job can be skipped later |
-| 3 — Dockerfile | Reuse or generate Dockerfile | Existing valid Dockerfile can be reused |
-| 4 — Build | Write `build-request.json` and resolve `build-result.json` | Existing image writes `status=skipped` without a Job |
+| 2 — Dockerfile | Reuse or generate Dockerfile | Existing valid Dockerfile can be reused |
+| 3 — Build Context | Verify sandbox-local build inputs | — |
+| 4 — Build And Push | Write `build-request.json`, run BuildKit, push GHCR image, resolve `build-result.json` | — |
 | 5 — Template | Generate `.sealos/template/index.yaml` from the resolved image | Existing valid template can be reused |
-| 6 — Finish | Write `delivery-manifest.json` and present outputs | — |
+| 6 — Finish | Write `delivery-manifest.json`, write `deployment-output.json`, return compact JSON | — |
 
 ## Decision Flow
 
 ```text
-Input (current workspace or GitHub URL)
+Input (Repository + branch + GitHub token)
   │
   ▼
 [Phase 0] Preflight ── fail → explain blocker and STOP
@@ -110,25 +142,22 @@ Input (current workspace or GitHub URL)
 [Phase 1] Assess ── not suitable → STOP with reason
   │ suitable
   ▼
-[Phase 2] Detect existing image
+[Phase 2] Dockerfile
   │
-  ├── found reusable image ───────────────┐
-  │                                       │
-  ▼                                       │
-[Phase 3] Dockerfile                      │
-  │                                       │
-  ▼                                       │
-[Phase 4] Build / reuse image             │
-  ◄───────────────────────────────────────┘
+  ▼
+[Phase 3] Confirm build context
+  │
+  ▼
+[Phase 4] Build and push GHCR image
   │
   ▼
 [Phase 5] Generate Sealos template
   │
   ▼
-[Phase 6] Finish with .sealos artifacts
+[Phase 6] Finish with deployment output JSON
   │
   ▼
-Done — build artifacts and template ready for a later deploy step
+Done — deployment image pushed to GHCR
 ```
 
-Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` later, but only if `mode=build-required`. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig.
+Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` for the GHCR push path. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig. The final assistant-visible answer must follow the output contract JSON and must not include token material.

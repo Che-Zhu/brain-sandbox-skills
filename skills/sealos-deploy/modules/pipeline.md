@@ -6,7 +6,7 @@ After preflight passes, execute Phase 1–6 in order.
 
 Use `ENV` from preflight to choose between script mode (Node.js available) and fallback mode (AI-native).
 
-This workflow can start from either the current workspace or an explicit GitHub URL. If preflight cloned a repository, `WORK_DIR` points to that shallow clone. If preflight reused the current workspace, `WORK_DIR` points to that sandbox-local path.
+This workflow starts from the resolved `Repository`, `branch`, and `GITHUB_TOKEN` from preflight. If preflight cloned a repository branch, `WORK_DIR` points to that shallow clone. If preflight reused the current workspace, `WORK_DIR` points to that sandbox-local path.
 
 ## Artifact Directory
 
@@ -17,7 +17,8 @@ All build-and-prepare outputs are written under `.sealos/` in `WORK_DIR`:
 ├── config.json               ← optional user configuration overrides
 ├── analysis.json             ← project analysis snapshot
 ├── build-request.json        ← build execution contract
-├── build-result.json         ← resolved image result from reuse or BuildKit
+├── build-result.json         ← resolved pushed GHCR image result from BuildKit
+├── deployment-output.json    ← compact final response object
 ├── delivery-manifest.json    ← manifest of generated workflow artifacts
 └── template/
     └── index.yaml            ← Sealos template
@@ -28,6 +29,7 @@ JSON artifacts under `.sealos/` are governed by explicit schemas in `<SKILL_DIR>
 - `config.schema.json`
 - `analysis.schema.json`
 - `build-request.schema.json`
+- `deployment-output.schema.json`
 - `delivery-manifest.schema.json`
 - `../k8s-buildkit-job/schemas/build-result.schema.json`
 
@@ -58,12 +60,16 @@ Supported keys:
   "system_deps": ["ffmpeg"],
   "base_image": "node:20-slim",
   "env_overrides": { "NODE_ENV": "production" },
-  "skip_phases": ["assess"],
+  "skip_phases": ["assess", "template"],
   "target_image": "ghcr.io/owner/repo:prepare-tag"
 }
 ```
 
 All fields are optional. If a field is present, it overrides the corresponding auto-detected value.
+
+`target_image`, when provided, must be a tagged `ghcr.io/...` image reference. Do not accept non-GHCR targets in this sandbox skill, because the provided GitHub token is the registry credential for the expected push.
+
+`skip_phases` may only skip non-output phases. It must not skip the BuildKit push phase or the finish phase, because the final response contract depends on `.sealos/build-result.json` and `.sealos/deployment-output.json`.
 
 ## Resume Detection
 
@@ -75,6 +81,7 @@ If any of these artifacts already exist:
 - `Dockerfile`
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
+- `.sealos/deployment-output.json`
 - `.sealos/template/index.yaml`
 - `.sealos/delivery-manifest.json`
 
@@ -91,12 +98,13 @@ If restart, remove:
 - `.sealos/analysis.json`
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
+- `.sealos/deployment-output.json`
 - `.sealos/template/index.yaml`
 - `.sealos/delivery-manifest.json`
 
 ## Phase 1: Assess
 
-`WORK_DIR`, `GITHUB_URL`, `REPO_NAME`, and README context are already resolved in preflight.
+`WORK_DIR`, `GITHUB_URL`, `REPO_NAME`, `BRANCH`, `COMMIT_SHA`, and README context are already resolved in preflight.
 
 ### 1.1 Deterministic Scoring
 
@@ -130,7 +138,7 @@ After Phase 1, write `.sealos/analysis.json`:
     "github_url": "<GITHUB_URL>",
     "work_dir": "<WORK_DIR>",
     "repo_name": "<REPO_NAME>",
-    "branch": "<BRANCH or null>"
+    "branch": "<BRANCH>"
   },
   "score": { "total": "<N>", "verdict": "<verdict>", "dimensions": {} },
   "language": "<signals.primary_language>",
@@ -149,25 +157,7 @@ After Phase 1, write `.sealos/analysis.json`:
 
 If `.sealos/config.json` exists, apply user overrides.
 
-## Phase 2: Detect Existing Image
-
-If Node.js is available:
-
-```bash
-node "<SKILL_DIR>/scripts/detect-image.mjs" "$GITHUB_URL" "$WORK_DIR"
-```
-
-Goal:
-
-- detect a reusable amd64 image from Docker Hub, GHCR, compose files, workflows, or README
-- update `analysis.json.image_ref` if one is found
-
-Decision:
-
-- reusable image found → later build mode becomes `reuse-image`
-- no reusable image → later build mode becomes `build-required`
-
-## Phase 3: Dockerfile
+## Phase 2: Dockerfile
 
 Reuse, repair, or generate a Dockerfile.
 
@@ -179,21 +169,21 @@ Use internal dockerfile skill references as needed:
 <SKILL_DIR>/../dockerfile-skill/knowledge/error-patterns.md
 ```
 
-Phase 3 output:
+Phase 2 output:
 
 - `Dockerfile`
 - optional `.dockerignore`
 - updated `analysis.json.has_dockerfile`
 
-## Phase 3.5: Confirm Sandbox Build Context
+## Phase 3: Confirm Sandbox Build Context
 
 The Kubernetes BuildKit executor runs a temporary `buildkitd` Job and Service. The sandbox process runs `buildctl` and sends the local build context from `WORK_DIR`.
 
 That downstream Job must run in the active sandbox namespace and inherit the current sandbox service account when it can be resolved. Do not assume the namespace is `default`.
 
-Before any `mode=build-required` handoff, ensure Phase 3 build inputs are present under `WORK_DIR` and can be read by the sandbox process.
+Before the BuildKit handoff, ensure Phase 2 build inputs are present under `WORK_DIR` and can be read by the sandbox process.
 
-### 3.5.1 Resolve build paths
+### 3.1 Resolve build paths
 
 Determine:
 
@@ -206,7 +196,7 @@ These paths must be relative and must not escape the repository.
 
 For the current repository layout, prefer the actual application directory. Do not force root `Dockerfile` when the project uses a subdirectory Dockerfile.
 
-### 3.5.2 Verify local build inputs
+### 3.2 Verify local build inputs
 
 Before invoking `k8s-buildkit-job`, verify:
 
@@ -218,7 +208,7 @@ buildctl --version
 
 If any check fails, stop before invoking `k8s-buildkit-job`.
 
-### 3.5.3 Source contract
+### 3.3 Source contract
 
 Write build requests with:
 
@@ -227,6 +217,7 @@ Write build requests with:
   "type": "sandbox-context",
   "github_url": "<GITHUB_URL>",
   "repo": "owner/repo",
+  "branch": "<BRANCH>",
   "ref": "<resolved workspace commit sha>",
   "work_dir": "<WORK_DIR>"
 }
@@ -234,17 +225,23 @@ Write build requests with:
 
 `source.ref` is retained for traceability. It is not the build source for `k8s-buildkit-job`; the build source is the sandbox-local `source.work_dir` plus `build.context_path` and `build.dockerfile_path`.
 
-## Phase 4: Build
+## Phase 4: Build And Push
 
-This phase replaces local image build and push with build-request generation plus image resolution.
+This phase replaces local image build and push with build-request generation plus sandbox BuildKit execution. A successful run must push a tagged deployment image to GHCR.
 
 ### 4.1 Determine target image
 
 Choose the target image in this order:
 
 1. `.sealos/config.json.target_image`
-2. `analysis.json.image_ref` if Phase 2 found a reusable image
-3. `ghcr.io/<owner>/<repo>:prepare-<commit-sha-or-timestamp>` if GitHub repo is known
+2. `ghcr.io/<owner>/<repo>:prepare-<short-commit-sha>` from the resolved `Repository` and `COMMIT_SHA`
+
+The selected target must:
+
+- start with `ghcr.io/`
+- include `owner/repo`
+- include an explicit tag
+- not include the GitHub token or any other credential material
 
 ### 4.2 Write build-request.json
 
@@ -258,6 +255,7 @@ Write `.sealos/build-request.json`:
     "type": "sandbox-context",
     "github_url": "<GITHUB_URL>",
     "repo": "owner/repo",
+    "branch": "<BRANCH>",
     "ref": "<resolved workspace commit sha>",
     "work_dir": "<WORK_DIR>"
   },
@@ -279,41 +277,13 @@ Write `.sealos/build-request.json`:
 
 For a subdirectory app, use the real relative paths, for example `context_path="site"` and `dockerfile_path="site/Dockerfile"`.
 
-If Phase 2 found a reusable image, use:
-
-```json
-{
-  "version": "1.0",
-  "generated_at": "<ISO timestamp>",
-  "source": {
-    "type": "sandbox-context",
-    "github_url": "<GITHUB_URL>",
-    "repo": "owner/repo",
-    "ref": "<resolved workspace commit sha>",
-    "work_dir": "<WORK_DIR>"
-  },
-  "mode": "reuse-image",
-  "image": {
-    "image_ref": "ghcr.io/owner/repo:v1.2.3",
-    "target_image": null
-  },
-  "build": {
-    "context_path": "<context path, e.g. . or site>",
-    "dockerfile_path": "<Dockerfile path, e.g. Dockerfile or site/Dockerfile>",
-    "build_args": {}
-  },
-  "runtime": {
-    "port": 3000
-  }
-}
-```
-
 Important:
 
 - always write `build-request.json`
-- `mode=reuse-image` means no Kubernetes Job is needed
-- `mode=build-required` means Phase 4 must now call `k8s-buildkit-job`
-- when `mode=build-required`, `source.work_dir`, `build.context_path`, and `build.dockerfile_path` must point to readable sandbox-local build inputs
+- `mode` must be `build-required`
+- `source.work_dir`, `build.context_path`, and `build.dockerfile_path` must point to readable sandbox-local build inputs
+- `source.branch` must preserve the requested branch or ref
+- `source.ref` must be the resolved 40-character commit SHA
 
 ### 4.3 Resolve build-result.json
 
@@ -323,23 +293,7 @@ Important:
 <SKILL_DIR>/../k8s-buildkit-job/
 ```
 
-#### Branch A: reuse-image
-
-If `mode=reuse-image`, do not run BuildKit. Write `.sealos/build-result.json` directly via the sibling helper:
-
-```bash
-node "<SKILL_DIR>/../k8s-buildkit-job/scripts/write-result.mjs" \
-  --request "$WORK_DIR/.sealos/build-request.json" \
-  --out "$WORK_DIR/.sealos/build-result.json" \
-  --status skipped \
-  --log-file "$LOG_FILE"
-```
-
-The resulting `build-result.json` is still required, because later phases consume a single resolved-image contract.
-
-#### Branch B: build-required
-
-If `mode=build-required`, require these capabilities at this point:
+Require these capabilities at this point:
 
 - `kubectl`
 - `buildctl`
@@ -360,6 +314,7 @@ Expected output:
 - `.sealos/build-result.json`
 
 Stop the pipeline if `.sealos/build-result.json.status` is `failed`.
+Stop the pipeline if `.sealos/build-result.json.status` is anything other than `succeeded`; the final success contract requires a pushed GHCR image.
 
 ## Phase 5: Generate Sealos Template
 
@@ -394,12 +349,31 @@ Write `.sealos/delivery-manifest.json`:
     ".sealos/build-request.json",
     ".sealos/build-result.json",
     ".sealos/template/index.yaml",
+    ".sealos/deployment-output.json",
     "Dockerfile"
   ],
   "template_path": ".sealos/template/index.yaml",
   "build_request_path": ".sealos/build-request.json",
-  "build_result_path": ".sealos/build-result.json"
+  "build_result_path": ".sealos/build-result.json",
+  "deployment_output_path": ".sealos/deployment-output.json"
 }
+```
+
+Write `.sealos/deployment-output.json` from the BuildKit result:
+
+```bash
+node "<SKILL_DIR>/scripts/write-deployment-output.mjs" \
+  --build-result "$WORK_DIR/.sealos/build-result.json" \
+  --out "$WORK_DIR/.sealos/deployment-output.json"
+```
+
+If the pipeline fails before `.sealos/build-result.json` exists, write a failed output with the same helper:
+
+```bash
+node "<SKILL_DIR>/scripts/write-deployment-output.mjs" \
+  --status failed \
+  --error "<actionable error>" \
+  --out "$WORK_DIR/.sealos/deployment-output.json"
 ```
 
 Run validation:
@@ -410,8 +384,10 @@ node "<SKILL_DIR>/scripts/validate-artifacts.mjs" --dir "$WORK_DIR"
 
 At the end, present:
 
-- whether the project reused an existing image or completed a BuildKit job
-- where `build-request.json` is
-- where `build-result.json` is
-- where `index.yaml` is
-- which artifacts were generated under `.sealos/`
+Return exactly the compact JSON from `.sealos/deployment-output.json` and nothing else:
+
+```json
+{"status":"succeeded","image":"ghcr.io/owner/repo:tag","message":"Deployment image pushed to GHCR","error":null}
+```
+
+If the pipeline fails before `build-result.json` exists, write the same shape with `status="failed"`, `image=null`, a concise `message`, and an actionable `error`. Never include the GitHub token in the response.

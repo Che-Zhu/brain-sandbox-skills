@@ -91,6 +91,7 @@ function buildResult(request, args) {
 
   if (!isReuseImage && !source.github_url) throw new Error('source.github_url is required')
   if (!isReuseImage && !source.repo) throw new Error('source.repo is required')
+  if (!source.branch) throw new Error('source.branch is required')
   if (!source.ref) throw new Error('source.ref is required')
   if (!build.context_path) throw new Error('build.context_path is required')
   if (!build.dockerfile_path) throw new Error('build.dockerfile_path is required')
@@ -107,6 +108,7 @@ function buildResult(request, args) {
     source: {
       github_url: source.github_url || null,
       repo: source.repo || null,
+      branch: source.branch,
       ref: source.ref,
       context_path: build.context_path,
       dockerfile_path: build.dockerfile_path,

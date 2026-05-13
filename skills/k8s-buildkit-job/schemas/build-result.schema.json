@@ -68,6 +68,7 @@
       "required": [
         "github_url",
         "repo",
+        "branch",
         "ref",
         "context_path",
         "dockerfile_path"
@@ -94,6 +95,10 @@
               "type": "null"
             }
           ]
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1
         },
         "ref": {
           "type": "string",

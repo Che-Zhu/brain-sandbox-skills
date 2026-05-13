@@ -42,15 +42,7 @@ node "$SKILL_DIR/scripts/write-result.mjs" \
 
 ## Skipped
 
-For `mode=reuse-image`, write a skipped result:
-
-```bash
-node "$SKILL_DIR/scripts/write-result.mjs" \
-  --request "$WORK_DIR/.sealos/build-request.json" \
-  --out "$WORK_DIR/.sealos/build-result.json" \
-  --status skipped \
-  --log-file "$LOG_FILE"
-```
+`status=skipped` is retained only for legacy `mode=reuse-image` artifacts. Do not use it for the `sealos-deploy` GHCR push flow, because the final output contract requires a successfully pushed `ghcr.io` image.
 
 ## Final Response
 

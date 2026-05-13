@@ -54,11 +54,8 @@
         "type": "string",
         "enum": [
           "assess",
-          "detect-image",
           "dockerfile",
-          "build",
-          "template",
-          "finish"
+          "template"
         ]
       },
       "uniqueItems": true

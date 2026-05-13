@@ -1,6 +1,6 @@
 # Phase 0: Preflight
 
-Detect the sandbox environment, resolve the target repository, and determine whether the build-and-prepare workflow can complete.
+Detect the sandbox environment, resolve the target repository branch, and determine whether the build-and-push workflow can complete.
 
 Preflight must not require:
 
@@ -9,8 +9,18 @@ Preflight must not require:
 - Sealos login
 - region selection
 - namespace switching
-- GitHub auth prompts at entry
+- GitHub auth prompts at entry; the caller must provide a token or inject `GITHUB_TOKEN`
 - direct deploy access
+
+## Expected Inputs
+
+The caller should provide:
+
+- `Repository`: `owner/repo`, `https://github.com/owner/repo`, or a GitHub SSH URL
+- `branch`: the branch or ref to build
+- `GitHub token`: supplied as `GITHUB_TOKEN` or by the caller and immediately exported into the process environment
+
+Do not print or write the GitHub token to logs, JSON artifacts, Kubernetes YAML, or final responses.
 
 ## Step 1: Environment Detection
 
@@ -42,11 +52,11 @@ ENV.github_token
 
 Notes:
 
-- `git` is required because this workflow needs git metadata either from the current workspace or from the cloned GitHub repository.
+- `git` is required because this workflow checks out the requested repository branch and resolves it to a commit SHA.
 - `node` is recommended because helper scripts are written in Node.js.
 - `curl` and `jq` are optional accelerators.
-- `kubectl` and `buildctl` may be available in the sandbox for a later BuildKit phase, but they are not entry prerequisites.
-- `GITHUB_TOKEN` may exist in the sandbox for a later source materialization or BuildKit phase, but this skill does not prompt for or refresh GitHub auth.
+- `kubectl` and `buildctl` are required for the GHCR build-and-push path.
+- `GITHUB_TOKEN` is required for GHCR push credentials. The skill does not prompt for or refresh GitHub auth.
 
 ## Step 2: Capability Classification
 
@@ -60,7 +70,9 @@ Classify findings into:
 
 Stop before pipeline work only when one of these is true:
 
-- the user did not provide a GitHub URL and the current workspace cannot be resolved to a GitHub-backed git repository
+- `Repository` is missing and the current workspace cannot be resolved to a GitHub-backed git repository
+- `branch` is missing and the current workspace branch cannot be resolved
+- `GITHUB_TOKEN` is missing
 - `git` is unavailable
 - Node.js is unavailable and the environment cannot run the included helper scripts
 
@@ -72,13 +84,10 @@ Report but do not stop:
 - `jq` missing
 - `kubectl` missing
 - `buildctl` missing
-- `GITHUB_TOKEN` missing
 
-`kubectl` is a conditional blocker only if Phase 4 resolves to `mode=build-required`.
+`kubectl` and `buildctl` become blockers before Phase 4 because the expected successful output is a GHCR image push.
 
-`buildctl`, `kubectl`, and `GITHUB_TOKEN` are conditional blockers only if Phase 4 resolves to `mode=build-required`.
-
-`GITHUB_TOKEN` is used for GHCR push credentials, not for GitHub clone inside the BuildKit job.
+`GITHUB_TOKEN` is used for GHCR push credentials. Use normal git clone/fetch behavior for public repositories; only use tokenized clone URLs if private repository access explicitly requires it, and never log such URLs.
 
 ### 2.3 Explicit Non-Requirements
 
@@ -92,30 +101,39 @@ Tell the user these are intentionally out of scope for this version:
 
 ## Step 3: Resolve Project Context
 
-Determine what repository the skill is preparing and where the build will run from.
+Determine what repository branch the skill is preparing and where the build will run from.
 
 ### 3.1 Resolve Working Directory
 
+Normalize repository input first:
+
+```text
+owner/repo                       -> https://github.com/owner/repo
+https://github.com/owner/repo    -> https://github.com/owner/repo
+git@github.com:owner/repo.git    -> git@github.com:owner/repo.git
+```
+
 Use this order:
 
-1. If the user explicitly provided a GitHub URL:
+1. If the user explicitly provided `Repository`:
 
 ```bash
 WORK_DIR=$(mktemp -d)
-git clone --depth 1 "<github-url>" "$WORK_DIR"
-GITHUB_URL="<github-url>"
+git clone --depth 1 --branch "<branch>" "<repository-url>" "$WORK_DIR"
+GITHUB_URL="<normalized-github-url>"
+BRANCH="<branch>"
 ```
 
-2. Otherwise, if the current directory is already a git worktree, use it directly:
+2. Otherwise, if the current directory is already a git worktree matching the resolved repository and branch, use it directly:
 
 ```bash
 WORK_DIR="${CODEX_GATEWAY_CWD:-$PWD}"
 GIT_CMD=(git -c safe.directory="$WORK_DIR")
 ```
 
-3. If the current directory is not a git worktree but `REPO_URL` exists and points at GitHub, use `REPO_URL` as `GITHUB_URL` and clone it.
+3. If the current directory is not a git worktree but `REPO_URL` exists and points at GitHub, use `REPO_URL` as `GITHUB_URL` and clone the requested branch.
 
-Reject only when neither an explicit GitHub URL nor a current git workspace with resolvable GitHub metadata exists.
+Reject only when neither an explicit `Repository` nor a current git workspace with resolvable GitHub metadata exists.
 
 ### 3.2 Detect Git Metadata
 
@@ -124,6 +142,7 @@ git -c safe.directory="$WORK_DIR" -C "$WORK_DIR" rev-parse --is-inside-work-tree
 git -c safe.directory="$WORK_DIR" -C "$WORK_DIR" remote get-url origin 2>/dev/null
 git -c safe.directory="$WORK_DIR" -C "$WORK_DIR" branch --show-current 2>/dev/null
 git -c safe.directory="$WORK_DIR" -C "$WORK_DIR" rev-parse HEAD 2>/dev/null
+git -c safe.directory="$WORK_DIR" -C "$WORK_DIR" rev-parse --verify "<branch>" 2>/dev/null || true
 ```
 
 Record:
@@ -138,7 +157,7 @@ PROJECT.commit_sha
 PROJECT.source_mode
 ```
 
-Resolve `PROJECT.github_url` from the explicit input first, then `REPO_URL`, then the local `origin` remote when it is a GitHub URL. Parse `owner/repo` from that GitHub URL. That metadata is reused in detect-image, image naming, and build traceability.
+Resolve `PROJECT.github_url` from the explicit `Repository` input first, then `REPO_URL`, then the local `origin` remote when it is a GitHub URL. Parse `owner/repo` from that GitHub URL. Resolve `PROJECT.branch` from the explicit branch input first, then the current workspace branch. Resolve `PROJECT.commit_sha` to the checked-out commit. That metadata is reused in image naming and build traceability.
 
 ### 3.3 Read README
 
@@ -164,12 +183,12 @@ At the end of preflight, present:
 
 - resolved working directory
 - source mode: current workspace or cloned GitHub URL
-- detected GitHub repository and ref
-- whether assessment and image detection can run
+- detected GitHub repository, branch, and ref
+- whether assessment can run
 - whether sandbox helpers like `kubectl` and `GITHUB_TOKEN` are present
-- whether a later BuildKit phase would use the active sandbox namespace and current service account
+- whether the BuildKit phase will use the active sandbox namespace and current service account
 - which old deploy-time dependencies are intentionally not required
-- whether a later sandbox BuildKit phase would be able to run if the project needs a new image
+- whether the sandbox BuildKit phase can push the deployment image to GHCR
 
 Example:
 
@@ -178,11 +197,12 @@ Preflight summary:
   - Project: /path/to/repo
   - Source mode: current-workspace
   - GitHub repo: owner/repo
+  - Branch: main
   - Source ref: <commit sha>
   - Node.js: ready
   - kubectl: available in sandbox
   - GITHUB_TOKEN: injected
   - Build identity: active sandbox namespace + current service account
   - Docker / Sealos auth / deploy API: not required at entry
-  - BuildKit readiness: buildctl, kubectl, and GITHUB_TOKEN will only matter if no reusable image is found
+  - BuildKit readiness: buildctl, kubectl, and GITHUB_TOKEN are ready for GHCR push
 ```

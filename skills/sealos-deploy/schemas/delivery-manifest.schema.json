@@ -10,7 +10,8 @@
     "artifacts",
     "template_path",
     "build_request_path",
-    "build_result_path"
+    "build_result_path",
+    "deployment_output_path"
   ],
   "properties": {
     "version": {
@@ -41,6 +42,10 @@
     "build_result_path": {
       "type": "string",
       "const": ".sealos/build-result.json"
+    },
+    "deployment_output_path": {
+      "type": "string",
+      "const": ".sealos/deployment-output.json"
     }
   }
 }
