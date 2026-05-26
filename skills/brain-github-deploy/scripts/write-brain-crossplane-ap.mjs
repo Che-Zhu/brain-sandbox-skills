@@ -72,6 +72,10 @@ function quoteYaml(value) {
   return JSON.stringify(s)
 }
 
+function quoteYamlString(value) {
+  return JSON.stringify(String(value))
+}
+
 function indentedYamlObject(value, indent = 0) {
   const pad = ' '.repeat(indent)
   if (value === null) return 'null'
@@ -276,7 +280,7 @@ export function buildBrainApManifest(options) {
     for (const entry of options.env) {
       lines.push(
         `      - name: ${quoteYaml(entry.name)}`,
-        `        value: ${quoteYaml(entry.value)}`,
+        `        value: ${quoteYamlString(entry.value)}`,
       )
     }
   }
@@ -290,11 +294,11 @@ export function buildBrainApManifest(options) {
     '      fixed:',
     `        replicas: ${options.replicas}`,
     '    requests:',
-    `      cpu: ${quoteYaml(options.requests.cpu)}`,
-    `      memory: ${quoteYaml(options.requests.memory)}`,
+    `      cpu: ${quoteYamlString(options.requests.cpu)}`,
+    `      memory: ${quoteYamlString(options.requests.memory)}`,
     '    limits:',
-    `      cpu: ${quoteYaml(options.limits.cpu)}`,
-    `      memory: ${quoteYaml(options.limits.memory)}`,
+    `      cpu: ${quoteYamlString(options.limits.cpu)}`,
+    `      memory: ${quoteYamlString(options.limits.memory)}`,
     '',
   )
 

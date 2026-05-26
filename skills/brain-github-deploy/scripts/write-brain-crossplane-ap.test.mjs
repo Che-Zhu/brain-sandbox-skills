@@ -117,4 +117,26 @@ describe('write-brain-crossplane-ap', () => {
       /Missing required env values: DATABASE_URL/,
     )
   })
+
+  it('quotes string-like scalar fields that Brain AP schema requires as strings', () => {
+    const options = deriveBrainApOptions(analysis, buildResult, {
+      env_overrides: {
+        MAX_WORKERS: 4,
+        FEATURE_ENABLED: true,
+      },
+      brain: {
+        resources: {
+          requests: { cpu: '1', memory: '512Mi' },
+          limits: { cpu: '2', memory: '1Gi' },
+        },
+      },
+    })
+
+    const yaml = buildBrainApManifest(options)
+
+    assert.match(yaml, /name: FEATURE_ENABLED\n        value: "true"/)
+    assert.match(yaml, /name: MAX_WORKERS\n        value: "4"/)
+    assert.match(yaml, /requests:\n      cpu: "1"\n      memory: "512Mi"/)
+    assert.match(yaml, /limits:\n      cpu: "2"\n      memory: "1Gi"/)
+  })
 })
