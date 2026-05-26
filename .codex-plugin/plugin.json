@@ -1,0 +1,40 @@
+{
+  "name": "brain-sandbox-skills",
+  "version": "0.1.0",
+  "description": "Prepare GitHub repository branches for Sealos Cloud from Brain sandbox workflows.",
+  "author": {
+    "name": "Che-Zhu",
+    "url": "https://github.com/Che-Zhu"
+  },
+  "homepage": "https://github.com/Che-Zhu/brain-sandbox-skills",
+  "repository": "https://github.com/Che-Zhu/brain-sandbox-skills",
+  "license": "MIT",
+  "keywords": [
+    "brain",
+    "sandbox",
+    "sealos",
+    "deployment",
+    "ghcr",
+    "buildkit"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Brain Sandbox Skills",
+    "shortDescription": "Prepare Sealos deployment images from sandbox workflows.",
+    "longDescription": "Prepare GitHub repository branches for Sealos Cloud from Brain sandbox workflows with readiness checks, Dockerfile generation, sandbox BuildKit jobs, GHCR image pushes, and compact deployment output artifacts.",
+    "developerName": "Che-Zhu",
+    "category": "Coding",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/Che-Zhu/brain-sandbox-skills",
+    "defaultPrompt": [
+      "Prepare this GitHub repository branch for Sealos from the sandbox.",
+      "Build and push a GHCR image for this Sealos deploy workflow.",
+      "Run /sealos-deploy for a repository and branch."
+    ],
+    "composerIcon": "./assets/logo.svg",
+    "logo": "./assets/logo.svg"
+  }
+}

@@ -10,7 +10,7 @@ metadata:
 
 Run a temporary BuildKit daemon in the active Kubernetes sandbox, then use `buildctl` from the sandbox runtime to send the local repository context and push the resulting image to GHCR.
 
-This skill is the build executor for Seakills prepare artifacts:
+This skill is the build executor for Brain Sandbox Skills prepare artifacts:
 
 ```text
 sealos-deploy

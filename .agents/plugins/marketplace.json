@@ -1,0 +1,20 @@
+{
+  "name": "brain-sandbox-skills",
+  "interface": {
+    "displayName": "Brain Sandbox Skills"
+  },
+  "plugins": [
+    {
+      "name": "brain-sandbox-skills",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Coding"
+    }
+  ]
+}

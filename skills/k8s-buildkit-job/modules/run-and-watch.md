@@ -9,7 +9,7 @@ Wait until the BuildKit daemon Pod is ready and the Service has endpoints:
 ```bash
 kubectl wait --for=condition=Ready pod \
   -n "$NAMESPACE" \
-  -l "seakills.dev/buildkitd-job=$JOB_NAME" \
+  -l "brain-sandbox.dev/buildkitd-job=$JOB_NAME" \
   --timeout=120s
 
 kubectl get endpoints "$SERVICE_NAME" -n "$NAMESPACE" -o json
@@ -52,7 +52,7 @@ Default timeout:
 
 ```bash
 POD_NAME=$(kubectl get pods -n "$NAMESPACE" \
-  -l "seakills.dev/buildkitd-job=$JOB_NAME" \
+  -l "brain-sandbox.dev/buildkitd-job=$JOB_NAME" \
   -o jsonpath='{.items[0].metadata.name}')
 ```
 

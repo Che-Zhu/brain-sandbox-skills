@@ -126,19 +126,19 @@ metadata:
   name: ${serviceName}
   namespace: ${namespace}
   labels:
-    app.kubernetes.io/name: seakills-buildkitd
-    app.kubernetes.io/part-of: seakills
-    seakills.dev/buildkitd-job: ${jobName}
+    app.kubernetes.io/name: brain-sandbox-buildkitd
+    app.kubernetes.io/part-of: brain-sandbox-skills
+    brain-sandbox.dev/buildkitd-job: ${jobName}
   annotations:
-    seakills.dev/build-context: ${yamlSingleQuote(build.contextLocal)}
-    seakills.dev/dockerfile-dir: ${yamlSingleQuote(build.dockerfileLocal)}
-    seakills.dev/dockerfile-file: ${yamlSingleQuote(build.dockerfileFile)}
-    seakills.dev/target-image: ${yamlSingleQuote(build.targetImage)}
+    brain-sandbox.dev/build-context: ${yamlSingleQuote(build.contextLocal)}
+    brain-sandbox.dev/dockerfile-dir: ${yamlSingleQuote(build.dockerfileLocal)}
+    brain-sandbox.dev/dockerfile-file: ${yamlSingleQuote(build.dockerfileFile)}
+    brain-sandbox.dev/target-image: ${yamlSingleQuote(build.targetImage)}
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: seakills-buildkitd
-    seakills.dev/buildkitd-job: ${jobName}
+    app.kubernetes.io/name: brain-sandbox-buildkitd
+    brain-sandbox.dev/buildkitd-job: ${jobName}
   ports:
   - name: buildkit
     port: 1234
@@ -150,17 +150,17 @@ metadata:
   name: ${jobName}
   namespace: ${namespace}
   labels:
-    app.kubernetes.io/name: seakills-buildkitd
-    app.kubernetes.io/part-of: seakills
-    seakills.dev/buildkitd-job: ${jobName}
+    app.kubernetes.io/name: brain-sandbox-buildkitd
+    app.kubernetes.io/part-of: brain-sandbox-skills
+    brain-sandbox.dev/buildkitd-job: ${jobName}
 spec:
   backoffLimit: 0
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: seakills-buildkitd
-        app.kubernetes.io/part-of: seakills
-        seakills.dev/buildkitd-job: ${jobName}
+        app.kubernetes.io/name: brain-sandbox-buildkitd
+        app.kubernetes.io/part-of: brain-sandbox-skills
+        brain-sandbox.dev/buildkitd-job: ${jobName}
     spec:
       restartPolicy: Never
 ${serviceAccount ? `      serviceAccountName: ${serviceAccount}

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Project Is
 
-Seakills is a skills repository for Sealos Cloud in the `skills.sh` ecosystem. This repo contains the skills pack plus supporting helper scripts and eval fixtures. The landing site now lives in the separate `zjy365/seakills-site` repository.
+Brain Sandbox Skills is a skills repository for Sealos Cloud in the `skills.sh` ecosystem and for Brain sandbox workflows. This repo contains the skills pack plus supporting helper scripts and eval fixtures.
 
 ## Commands
 

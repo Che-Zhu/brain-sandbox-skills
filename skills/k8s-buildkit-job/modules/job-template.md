@@ -7,15 +7,15 @@ Generate a temporary BuildKit daemon Job and Service for the build.
 Use unique DNS-safe names:
 
 ```text
-seakills-buildkitd-<repo-slug>-<short-ref>-<timestamp>
-seakills-buildkitd-<repo-slug>-<short-ref>-<timestamp>-svc
+brain-sandbox-buildkitd-<repo-slug>-<short-ref>-<timestamp>
+brain-sandbox-buildkitd-<repo-slug>-<short-ref>-<timestamp>-svc
 ```
 
 Example:
 
 ```text
-seakills-buildkitd-labring-kite-a1b2c3d-202604151230
-seakills-buildkitd-labring-kite-a1b2c3d-202604151230-svc
+brain-sandbox-buildkitd-labring-kite-a1b2c3d-202604151230
+brain-sandbox-buildkitd-labring-kite-a1b2c3d-202604151230-svc
 ```
 
 ## Generate YAML

@@ -24,7 +24,7 @@ Preflight should already have verified that `GITHUB_TOKEN` includes `write:packa
 Use unique names per build:
 
 ```text
-seakills-ghcr-auth-<short-id>
+brain-sandbox-ghcr-auth-<short-id>
 ```
 
 ## GHCR Docker Config Secret

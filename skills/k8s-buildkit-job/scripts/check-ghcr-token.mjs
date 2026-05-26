@@ -35,7 +35,7 @@ async function main() {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
-        'User-Agent': 'seakills-ghcr-preflight',
+        'User-Agent': 'brain-sandbox-skills-ghcr-preflight',
       },
     })
 
