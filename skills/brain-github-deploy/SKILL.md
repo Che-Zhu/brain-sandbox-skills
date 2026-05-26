@@ -1,18 +1,20 @@
 ---
-name: sealos-deploy
-description: Prepare and build a GitHub repository branch for Sealos Cloud inside a sandboxed workflow. The skill expects a Repository, branch, and GitHub token; it assesses readiness, generates or reuses Dockerfiles, pushes a deployment image to GHCR through a sandbox BuildKit daemon, and returns a compact deployment image result. Use when user says "deploy to sealos", "prepare this project for sealos", or asks to containerize a project for Sealos. Also triggers on "/sealos-deploy".
+name: brain-github-deploy
+description: Use when Brain invokes "/brain-github-deploy" for a GitHub repository branch, or when maintaining Brain's internal GitHub deployment workflow that produces Brain Crossplane AP artifacts. This is Brain-only and not a direct end-user command.
 compatibility: git is required. Node.js 18+ is recommended for helper scripts. buildctl, kubectl, and a GitHub token with GHCR package write access are required when the pipeline must push a deployment image. Build-time Kubernetes access must come from the sandbox-provided kubeconfig and current service account in the active namespace. This version does not require Sealos auth prompts, local Docker daemon access, or direct deploy access.
 metadata:
   author: labring
 ---
 
-# Sealos Deploy
+# Brain GitHub Deploy
 
-Prepare a GitHub repository branch for Sealos Cloud without requiring direct Sealos login or local Docker builds.
+Prepare a GitHub repository branch for Brain without requiring direct Sealos login or local Docker builds.
+
+This is a Brain-specific skill derived from the older Sealos deploy workflow. The real caller is Brain, not an end user typing a command. Brain supplies the repository, branch, and GitHub token, then consumes `.sealos/crossplane/ap.yaml` as a Crossplane AP claim and reconciles it into Sealos/Kubernetes resources.
 
 ## Input Contract
 
-This skill can expect the caller to provide these three inputs:
+This skill expects Brain to provide these inputs:
 
 ```json
 {
@@ -41,7 +43,7 @@ The final response must be exactly one JSON object with this shape:
 
 On failure, set `status` to `"failed"`, set `image` to `null`, use a concise human-readable `message`, and put the actionable error string in `error`.
 
-This version of `sealos-deploy` is a sandbox-first workflow:
+This version of `brain-github-deploy` is a sandbox-first workflow:
 
 1. inspect and score the project
 2. repair or generate a Dockerfile
@@ -49,7 +51,8 @@ This version of `sealos-deploy` is a sandbox-first workflow:
 4. write `.sealos/build-request.json`
 5. run a sandbox BuildKit build through `k8s-buildkit-job`
 6. push the deployment image to GHCR
-7. write `.sealos/deployment-output.json`
+7. write `.sealos/crossplane/ap.yaml` for Brain's Crossplane AP contract
+8. write `.sealos/deployment-output.json`
 
 It does not:
 
@@ -57,18 +60,19 @@ It does not:
 - switch region, workspace, or namespace
 - build or push images locally
 - deploy directly to Sealos
+- apply the Brain AP claim
 
 ## kubectl Safety Rules
 
 If any future phase or downstream skill uses `kubectl`, it must use the sandbox-provided permissions, kubeconfig, namespace, and current service account. This version may create one-shot build Jobs, but it still must not mutate Sealos application resources directly.
 
-## Usage
+## Brain Invocation
 
 ```text
-/sealos-deploy <repository> <branch>
+/brain-github-deploy <repository> <branch>
 ```
 
-The caller may pass `repository` as `owner/repo`, `https://github.com/owner/repo`, or a git SSH URL. Checkout the requested `branch` into a sandbox-local working directory before pipeline execution. When the current workspace is already the target repository and branch, use that sandbox-local path instead of recloning.
+This is the internal Brain invocation shape. Do not present it as a user-facing command. Brain may pass `repository` as `owner/repo`, `https://github.com/owner/repo`, or a git SSH URL. Checkout the requested `branch` into a sandbox-local working directory before pipeline execution. When the current workspace is already the target repository and branch, use that sandbox-local path instead of recloning.
 
 The downstream BuildKit executor builds from the sandbox-local filesystem in `source.work_dir`. Repository, branch, and ref fields are recorded for traceability and image naming, but the build does not pull Dockerfiles from GitHub at execution time.
 
@@ -100,10 +104,11 @@ Located in `scripts/` within this skill directory (`<SKILL_DIR>/scripts/`):
 | Script | Usage | Purpose |
 |--------|-------|---------|
 | `score-model.mjs` | `node score-model.mjs <repo-dir>` | Deterministic readiness scoring (0-12) |
+| `write-brain-crossplane-ap.mjs` | `node write-brain-crossplane-ap.mjs --analysis <file> --build-result <file> --out <file> [--config <file>]` | Write the Brain Crossplane AP manifest YAML |
 | `write-deployment-output.mjs` | `node write-deployment-output.mjs --build-result <file> --out <file>` | Write the final compact deployment output JSON |
 | `validate-artifacts.mjs` | `node validate-artifacts.mjs --dir <work-dir>` | Validate `.sealos` JSON artifacts against enforced schemas |
 
-All scripts output JSON. Run via Bash and parse the result.
+Helper scripts output JSON except `write-brain-crossplane-ap.mjs`, which writes AP YAML to stdout and to `--out`. Run scripts via Bash and parse or validate the expected artifact type.
 
 ## Internal Skill Dependencies
 
@@ -111,11 +116,11 @@ This skill references co-installed internal skills on demand:
 
 ```text
 <SKILL_DIR>/../
-├── sealos-deploy/           ← this skill (user entry point)
+├── brain-github-deploy/     ← this skill (Brain internal entry point)
 ├── dockerfile-skill/        ← Phase 2: Dockerfile generation knowledge
 ├── k8s-buildkit-job/        ← Phase 4: sandbox BuildKit execution
 ├── cloud-native-readiness/  ← Phase 1: assessment criteria
-└── docker-to-sealos/        ← Phase 5: Sealos template rules
+└── docker-to-sealos/        ← legacy Sealos template conversion references, not used by the Brain AP output path
 ```
 
 ## Phase Overview
@@ -127,7 +132,7 @@ This skill references co-installed internal skills on demand:
 | 2 — Dockerfile | Reuse or generate Dockerfile | Existing valid Dockerfile can be reused |
 | 3 — Build Context | Verify sandbox-local build inputs | — |
 | 4 — Build And Push | Write `build-request.json`, run BuildKit, push GHCR image, resolve `build-result.json` | — |
-| 5 — Template | Generate `.sealos/template/index.yaml` from the resolved image | Existing valid template can be reused |
+| 5 — Brain Crossplane | Generate `.sealos/crossplane/ap.yaml` from the resolved image | Existing valid AP manifest can be reused |
 | 6 — Finish | Write `delivery-manifest.json`, write `deployment-output.json`, return compact JSON | — |
 
 ## Decision Flow
@@ -151,7 +156,7 @@ Input (Repository + branch + GitHub token)
 [Phase 4] Build and push GHCR image
   │
   ▼
-[Phase 5] Generate Sealos template
+[Phase 5] Generate Brain Crossplane AP
   │
   ▼
 [Phase 6] Finish with deployment output JSON
@@ -160,4 +165,4 @@ Input (Repository + branch + GitHub token)
 Done — deployment image pushed to GHCR
 ```
 
-Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` for the GHCR push path. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig. The final assistant-visible answer must follow the output contract JSON and must not include token material.
+Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` for the GHCR push path. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig. The final Brain-visible answer must follow the output contract JSON and must not include token material.

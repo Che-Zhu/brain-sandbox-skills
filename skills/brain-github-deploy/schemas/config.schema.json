@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skills.sh/brain-github-deploy/schemas/config.schema.json",
+  "title": "Brain GitHub Deploy Project Config",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "target_image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "node_version": {
+      "type": "string",
+      "pattern": "^\\d+(?:\\.\\d+){0,2}$"
+    },
+    "start_command": {
+      "type": "string",
+      "minLength": 1
+    },
+    "build_command": {
+      "type": "string",
+      "minLength": 1
+    },
+    "system_deps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "base_image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "env_overrides": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          { "type": "string" },
+          { "type": "number" },
+          { "type": "boolean" }
+        ]
+      }
+    },
+    "skip_phases": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "assess",
+          "dockerfile",
+          "crossplane"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "brain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "public_access": {
+          "type": "boolean"
+        },
+        "platform_address_id": {
+          "type": "string",
+          "pattern": "^pa_[a-z0-9]{6,32}$"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "image_pull_policy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpu": { "type": "string", "minLength": 1 },
+                "memory": { "type": "string", "minLength": 1 }
+              }
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cpu": { "type": "string", "minLength": 1 },
+                "memory": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "probes": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

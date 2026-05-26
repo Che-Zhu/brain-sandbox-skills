@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills.sh/sealos-deploy/schemas/build-request.schema.json",
-  "title": "Sealos Deploy Build Request Artifact",
+  "$id": "https://skills.sh/brain-github-deploy/schemas/build-request.schema.json",
+  "title": "Brain GitHub Deploy Build Request Artifact",
   "type": "object",
   "additionalProperties": false,
   "required": [

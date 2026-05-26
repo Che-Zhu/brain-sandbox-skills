@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills.sh/sealos-deploy/schemas/deployment-output.schema.json",
-  "title": "Sealos Deploy Final Output",
+  "$id": "https://skills.sh/brain-github-deploy/schemas/deployment-output.schema.json",
+  "title": "Brain GitHub Deploy Final Output",
   "type": "object",
   "additionalProperties": false,
   "required": [

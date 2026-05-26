@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills.sh/sealos-deploy/schemas/delivery-manifest.schema.json",
-  "title": "Sealos Deploy Delivery Manifest Artifact",
+  "$id": "https://skills.sh/brain-github-deploy/schemas/delivery-manifest.schema.json",
+  "title": "Brain GitHub Deploy Delivery Manifest Artifact",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "version",
     "generated_at",
     "artifacts",
-    "template_path",
+    "crossplane_path",
     "build_request_path",
     "build_result_path",
     "deployment_output_path"
@@ -31,9 +31,9 @@
         "minLength": 1
       }
     },
-    "template_path": {
+    "crossplane_path": {
       "type": "string",
-      "const": ".sealos/template/index.yaml"
+      "const": ".sealos/crossplane/ap.yaml"
     },
     "build_request_path": {
       "type": "string",

@@ -91,7 +91,7 @@ Report but do not stop:
 
 ### 2.3 Explicit Non-Requirements
 
-Tell the user these are intentionally out of scope for this version:
+Record for Brain/caller diagnostics that these are intentionally out of scope for this version:
 
 - Docker daemon and registry login
 - Sealos OAuth auth
@@ -115,7 +115,7 @@ git@github.com:owner/repo.git    -> git@github.com:owner/repo.git
 
 Use this order:
 
-1. If the user explicitly provided `Repository`:
+1. If Brain/caller explicitly provided `Repository`:
 
 ```bash
 WORK_DIR=$(mktemp -d)

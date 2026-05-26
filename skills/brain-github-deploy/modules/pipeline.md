@@ -14,14 +14,14 @@ All build-and-prepare outputs are written under `.sealos/` in `WORK_DIR`:
 
 ```text
 <WORK_DIR>/.sealos/
-├── config.json               ← optional user configuration overrides
+├── config.json               ← optional Brain/runtime configuration overrides
 ├── analysis.json             ← project analysis snapshot
 ├── build-request.json        ← build execution contract
 ├── build-result.json         ← resolved pushed GHCR image result from BuildKit
 ├── deployment-output.json    ← compact final response object
 ├── delivery-manifest.json    ← manifest of generated workflow artifacts
-└── template/
-    └── index.yaml            ← Sealos template
+└── crossplane/
+    └── ap.yaml               ← Brain Crossplane AP claim
 ```
 
 JSON artifacts under `.sealos/` are governed by explicit schemas in `<SKILL_DIR>/schemas/`:
@@ -42,12 +42,12 @@ node "<SKILL_DIR>/scripts/validate-artifacts.mjs" --dir "$WORK_DIR"
 At the start of the pipeline:
 
 ```bash
-mkdir -p "$WORK_DIR/.sealos" "$WORK_DIR/.sealos/template"
+mkdir -p "$WORK_DIR/.sealos" "$WORK_DIR/.sealos/crossplane"
 ```
 
-## Read user config
+## Read runtime config
 
-If `.sealos/config.json` exists, read it first. User-provided values take priority over auto-detection and AI inference throughout the pipeline.
+If `.sealos/config.json` exists, read it first. Brain/runtime-provided values take priority over auto-detection and AI inference throughout the pipeline.
 
 Supported keys:
 
@@ -60,8 +60,21 @@ Supported keys:
   "system_deps": ["ffmpeg"],
   "base_image": "node:20-slim",
   "env_overrides": { "NODE_ENV": "production" },
-  "skip_phases": ["assess", "template"],
-  "target_image": "ghcr.io/owner/repo:prepare-tag"
+  "skip_phases": ["assess", "crossplane"],
+  "target_image": "ghcr.io/owner/repo:prepare-tag",
+  "brain": {
+    "name": "my-app",
+    "namespace": "default",
+    "project_name": "my-project",
+    "region": "example.com",
+    "public_access": true,
+    "replicas": 1,
+    "image_pull_policy": "Always",
+    "resources": {
+      "requests": { "cpu": "200m", "memory": "204Mi" },
+      "limits": { "cpu": "2000m", "memory": "2048Mi" }
+    }
+  }
 }
 ```
 
@@ -69,7 +82,7 @@ All fields are optional. If a field is present, it overrides the corresponding a
 
 `target_image`, when provided, must be a tagged `ghcr.io/...` image reference. Do not accept non-GHCR targets in this sandbox skill, because the provided GitHub token is the registry credential for the expected push.
 
-`skip_phases` may only skip non-output phases. It must not skip the BuildKit push phase or the finish phase, because the final response contract depends on `.sealos/build-result.json` and `.sealos/deployment-output.json`.
+`skip_phases` may only skip phases whose required artifacts already exist and validate. It must not skip the BuildKit push phase or the finish phase, because the final response contract depends on `.sealos/build-result.json` and `.sealos/deployment-output.json`. If `crossplane` is skipped, `.sealos/crossplane/ap.yaml` must already be a valid Brain AP claim for the pushed image.
 
 ## Resume Detection
 
@@ -82,10 +95,10 @@ If any of these artifacts already exist:
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
 - `.sealos/deployment-output.json`
-- `.sealos/template/index.yaml`
+- `.sealos/crossplane/ap.yaml`
 - `.sealos/delivery-manifest.json`
 
-report to the user:
+report to Brain/caller:
 
 `"Found prepare artifacts from a previous run. [list found artifacts]."`
 
@@ -99,7 +112,7 @@ If restart, remove:
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
 - `.sealos/deployment-output.json`
-- `.sealos/template/index.yaml`
+- `.sealos/crossplane/ap.yaml`
 - `.sealos/delivery-manifest.json`
 
 ## Phase 1: Assess
@@ -155,7 +168,7 @@ After Phase 1, write `.sealos/analysis.json`:
 }
 ```
 
-If `.sealos/config.json` exists, apply user overrides.
+If `.sealos/config.json` exists, apply Brain/runtime overrides.
 
 ## Phase 2: Dockerfile
 
@@ -287,7 +300,7 @@ Important:
 
 ### 4.3 Resolve build-result.json
 
-`sealos-deploy` owns the overall chain, but delegates actual build execution to the sibling skill:
+`brain-github-deploy` owns the overall chain, but delegates actual build execution to the sibling skill:
 
 ```text
 <SKILL_DIR>/../k8s-buildkit-job/
@@ -316,25 +329,33 @@ Expected output:
 Stop the pipeline if `.sealos/build-result.json.status` is `failed`.
 Stop the pipeline if `.sealos/build-result.json.status` is anything other than `succeeded`; the final success contract requires a pushed GHCR image.
 
-## Phase 5: Generate Sealos Template
+## Phase 5: Generate Brain Crossplane AP
 
-Generate `.sealos/template/index.yaml` using the existing `docker-to-sealos` guidance.
+Generate `.sealos/crossplane/ap.yaml` for Brain using the pushed image from `.sealos/build-result.json`.
 
 Key rules:
 
-- emit a valid Sealos application template
-- use `analysis.json`, detected env vars, and resolved image information from `.sealos/build-result.json`
-- always point the template to `build-result.json.image.image_ref`
-- do not read `build-request.json.image.target_image` directly once `build-result.json` exists
+- emit a single valid Brain AP claim: `apiVersion: example.crossplane.io/v1`, `kind: AP`
+- select Brain's default deployment composition with `spec.crossplane.compositionRef.name=aps-deployment-ingress-go-templating`
+- set `spec.input.image` to `build-result.json.image.image_ref`
+- set `spec.input.network.privatePort` from `.sealos/config.json.brain.port`, `.sealos/config.json.port`, or `analysis.json.port`
+- set `spec.input.network.platformAddresses` only when Brain public access is enabled and a routing domain is available
+- set `metadata.labels.region` from `.sealos/config.json.brain.region` when public access is expected
+- set `spec.input.env` from `analysis.json.env_vars` plus `.sealos/config.json.env_overrides`; stop if a required env var has no value
+- set conservative fixed replicas and resources under `spec.resource.replicaStrategy`, `spec.resource.requests`, and `spec.resource.limits`
+- do not emit Sealos `Template`, `App`, direct Deployment, Service, Ingress, or EntryPoint resources; Brain's Crossplane Composition owns those generated resources
 
-References:
+Generate with:
 
-```text
-<SKILL_DIR>/../docker-to-sealos/references/example-guide.md
-<SKILL_DIR>/../docker-to-sealos/references/must-rules-map.yaml
+```bash
+node "<SKILL_DIR>/scripts/write-brain-crossplane-ap.mjs" \
+  --analysis "$WORK_DIR/.sealos/analysis.json" \
+  --build-result "$WORK_DIR/.sealos/build-result.json" \
+  --config "$WORK_DIR/.sealos/config.json" \
+  --out "$WORK_DIR/.sealos/crossplane/ap.yaml"
 ```
 
-If required env vars need user input, collect them here and apply them to the template.
+The generated AP is intended for Brain to apply through its AP create API or by `kubectl apply`. Brain's `aps-deployment-ingress-go-templating` Composition then reconciles Deployment, Service, optional Ingress, EntryPoint, status, and config backup resources. For private GHCR images, the target namespace must contain Brain's `ghcr-cred` image pull secret.
 
 ## Phase 6: Finish
 
@@ -348,11 +369,11 @@ Write `.sealos/delivery-manifest.json`:
     ".sealos/analysis.json",
     ".sealos/build-request.json",
     ".sealos/build-result.json",
-    ".sealos/template/index.yaml",
+    ".sealos/crossplane/ap.yaml",
     ".sealos/deployment-output.json",
     "Dockerfile"
   ],
-  "template_path": ".sealos/template/index.yaml",
+  "crossplane_path": ".sealos/crossplane/ap.yaml",
   "build_request_path": ".sealos/build-request.json",
   "build_result_path": ".sealos/build-result.json",
   "deployment_output_path": ".sealos/deployment-output.json"

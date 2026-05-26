@@ -1,6 +1,6 @@
-# Lessons Learned from Real Deployments
+# Lessons Learned from Real Brain/Sealos Deployments
 
-This document captures patterns and solutions from actual Sealos deployment experiences to prevent repeated mistakes.
+This document captures patterns and solutions from actual Brain and Sealos deployment experiences to prevent repeated mistakes.
 
 ---
 

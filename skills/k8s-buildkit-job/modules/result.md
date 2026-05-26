@@ -42,7 +42,7 @@ node "$SKILL_DIR/scripts/write-result.mjs" \
 
 ## Skipped
 
-`status=skipped` is retained only for legacy `mode=reuse-image` artifacts. Do not use it for the `sealos-deploy` GHCR push flow, because the final output contract requires a successfully pushed `ghcr.io` image.
+`status=skipped` is retained only for legacy `mode=reuse-image` artifacts. Do not use it for the `brain-github-deploy` GHCR push flow, because the final output contract requires a successfully pushed `ghcr.io` image.
 
 ## Final Response
 

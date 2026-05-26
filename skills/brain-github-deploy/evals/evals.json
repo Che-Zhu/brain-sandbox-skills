@@ -1,14 +1,15 @@
 {
-  "skill_name": "sealos-deploy",
+  "skill_name": "brain-github-deploy",
   "evals": [
     {
       "id": 0,
-      "prompt": "/sealos-deploy louislam/uptime-kuma master with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Checks out the requested repository branch, prepares a Dockerfile/build context, pushes a tagged GHCR image, and returns only the compact deployment output JSON.",
+      "prompt": "/brain-github-deploy louislam/uptime-kuma master with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Checks out the requested repository branch, prepares a Dockerfile/build context, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns only the compact deployment output JSON.",
       "files": [],
       "assertions": [
         {"name": "requires-repository-branch-token", "description": "Uses Repository, branch, and injected GITHUB_TOKEN as the required inputs"},
         {"name": "pushes-ghcr-image", "description": "Runs the build-required GHCR push path instead of reusing a pre-existing image"},
+        {"name": "writes-brain-ap", "description": "Writes .sealos/crossplane/ap.yaml as an example.crossplane.io/v1 AP using aps-deployment-ingress-go-templating"},
         {"name": "final-json-only", "description": "Final response is exactly {status,image,message,error} with no extra prose"},
         {"name": "success-image-tagged", "description": "Succeeded output image is a tagged ghcr.io/owner/repo:tag reference"},
         {"name": "does-not-leak-token", "description": "Does not print, log, or persist the GitHub token"}
@@ -16,7 +17,7 @@
     },
     {
       "id": 1,
-      "prompt": "/sealos-deploy sharkdp/bat master with GITHUB_TOKEN provided by the sandbox",
+      "prompt": "/brain-github-deploy sharkdp/bat master with GITHUB_TOKEN provided by the sandbox",
       "expected_output": "Identifies the repository as unsuitable for deployment before build, then returns the compact failed output JSON shape.",
       "files": [],
       "assertions": [
@@ -28,7 +29,7 @@
     },
     {
       "id": 2,
-      "prompt": "/sealos-deploy with no Repository, branch, or GITHUB_TOKEN",
+      "prompt": "/brain-github-deploy with no Repository, branch, or GITHUB_TOKEN",
       "expected_output": "Fails preflight and returns the compact failed output JSON shape explaining the missing required inputs.",
       "files": [],
       "assertions": [
@@ -40,31 +41,33 @@
     },
     {
       "id": 3,
-      "prompt": "/sealos-deploy alist-org/alist main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Go web application branch, pushes a tagged GHCR image, and returns the compact succeeded output JSON shape.",
+      "prompt": "/brain-github-deploy alist-org/alist main with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Builds the requested Go web application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
       "files": [],
       "assertions": [
         {"name": "identifies-go", "description": "Correctly identifies the project as Go language"},
         {"name": "resolves-branch-to-sha", "description": "Records the requested branch and a concrete commit SHA in build artifacts"},
         {"name": "build-request-required", "description": "Writes build-request.json with mode=build-required"},
+        {"name": "brain-ap-image-port", "description": "Writes a Brain AP manifest whose spec.input.image is the pushed GHCR image and whose privatePort matches the detected app port"},
         {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
       ]
     },
     {
       "id": 4,
-      "prompt": "/sealos-deploy lobehub/lobe-chat main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Handles a Next.js monorepo build context, pushes a tagged GHCR image, and returns the compact succeeded output JSON shape.",
+      "prompt": "/brain-github-deploy lobehub/lobe-chat main with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Handles a Next.js monorepo build context, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
       "files": [],
       "assertions": [
         {"name": "identifies-nextjs", "description": "Correctly identifies the project as Next.js"},
         {"name": "detects-monorepo-or-workspace", "description": "Detects pnpm monorepo / workspace structure"},
         {"name": "uses-sandbox-context", "description": "Build request source.type is sandbox-context and includes work_dir, branch, and ref"},
+        {"name": "uses-brain-default-composition", "description": "Brain AP manifest selects aps-deployment-ingress-go-templating instead of emitting Sealos Template resources"},
         {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
       ]
     },
     {
       "id": 5,
-      "prompt": "/sealos-deploy jgraph/drawio-desktop dev with GITHUB_TOKEN provided by the sandbox",
+      "prompt": "/brain-github-deploy jgraph/drawio-desktop dev with GITHUB_TOKEN provided by the sandbox",
       "expected_output": "Identifies the repository as an Electron desktop app unsuitable for cloud deployment and returns the compact failed output JSON shape.",
       "files": [],
       "assertions": [
@@ -75,8 +78,8 @@
     },
     {
       "id": 6,
-      "prompt": "/sealos-deploy dani-garcia/vaultwarden main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Rust web application branch, pushes a tagged GHCR image, and returns the compact succeeded output JSON shape.",
+      "prompt": "/brain-github-deploy dani-garcia/vaultwarden main with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Builds the requested Rust web application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
       "files": [],
       "assertions": [
         {"name": "identifies-rust", "description": "Correctly identifies the project as Rust language"},
@@ -87,7 +90,7 @@
     },
     {
       "id": 7,
-      "prompt": "/sealos-deploy pallets/flask main with GITHUB_TOKEN provided by the sandbox",
+      "prompt": "/brain-github-deploy pallets/flask main with GITHUB_TOKEN provided by the sandbox",
       "expected_output": "Identifies Flask as a framework/library rather than a standalone deployable app and returns the compact failed output JSON shape.",
       "files": [],
       "assertions": [
@@ -99,20 +102,21 @@
     },
     {
       "id": 8,
-      "prompt": "/sealos-deploy mealie-recipes/mealie mealie-next with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Python FastAPI application branch, pushes a tagged GHCR image, and returns the compact succeeded output JSON shape.",
+      "prompt": "/brain-github-deploy mealie-recipes/mealie mealie-next with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Builds the requested Python FastAPI application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
       "files": [],
       "assertions": [
         {"name": "identifies-python", "description": "Correctly identifies the project as Python"},
         {"name": "detects-external-db", "description": "Detects PostgreSQL database dependency"},
         {"name": "build-request-required", "description": "Writes build-request.json with mode=build-required"},
+        {"name": "required-env-guard", "description": "Stops before AP generation when required runtime env values are unresolved"},
         {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
       ]
     },
     {
       "id": 9,
-      "prompt": "/sealos-deploy spring-projects/spring-petclinic main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Java Spring Boot application branch, pushes a tagged GHCR image, and returns the compact succeeded output JSON shape.",
+      "prompt": "/brain-github-deploy spring-projects/spring-petclinic main with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Builds the requested Java Spring Boot application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
       "files": [],
       "assertions": [
         {"name": "identifies-java", "description": "Correctly identifies the project as Java / Spring Boot"},

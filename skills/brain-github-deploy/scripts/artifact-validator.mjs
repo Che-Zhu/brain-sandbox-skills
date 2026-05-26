@@ -383,7 +383,7 @@ function validateDeliveryManifestSemantics(data, errors) {
     '.sealos/analysis.json',
     '.sealos/build-request.json',
     '.sealos/build-result.json',
-    '.sealos/template/index.yaml',
+    '.sealos/crossplane/ap.yaml',
     '.sealos/deployment-output.json',
   ]) {
     if (!artifactSet.has(requiredArtifact)) {
@@ -391,8 +391,8 @@ function validateDeliveryManifestSemantics(data, errors) {
     }
   }
 
-  if (!artifactSet.has(data.template_path)) {
-    pushError(errors, '$.template_path', 'must be present in artifacts')
+  if (!artifactSet.has(data.crossplane_path)) {
+    pushError(errors, '$.crossplane_path', 'must be present in artifacts')
   }
 
   if (!artifactSet.has(data.build_request_path)) {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills.sh/sealos-deploy/schemas/analysis.schema.json",
-  "title": "Sealos Deploy Analysis Artifact",
+  "$id": "https://skills.sh/brain-github-deploy/schemas/analysis.schema.json",
+  "title": "Brain GitHub Deploy Analysis Artifact",
   "type": "object",
   "additionalProperties": false,
   "required": [

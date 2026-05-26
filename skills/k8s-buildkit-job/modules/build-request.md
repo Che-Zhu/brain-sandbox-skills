@@ -10,7 +10,7 @@ Default path:
 <WORK_DIR>/.sealos/build-request.json
 ```
 
-If missing, stop and ask the user to run `/sealos-deploy <repository> <branch>` first.
+If missing, stop and ask the caller to run `/brain-github-deploy <repository> <branch>` first.
 
 ## Supported Modes
 
@@ -30,7 +30,7 @@ If `mode` is `build-required`, require:
 
 Stop if any required field is missing.
 
-This build executor still understands `mode=reuse-image` for older artifacts, but the `sealos-deploy` GHCR push flow must emit `mode=build-required`; a skipped build cannot satisfy the final deployment image output contract.
+This build executor still understands `mode=reuse-image` for older artifacts, but the `brain-github-deploy` GHCR push flow must emit `mode=build-required`; a skipped build cannot satisfy the final deployment image output contract.
 
 ## Source Constraint
 

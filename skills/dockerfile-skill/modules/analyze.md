@@ -8,7 +8,7 @@ Analyze a project to extract all information needed for Dockerfile generation.
 
 ### Pre-loaded Context (Optional)
 
-When invoked from the `sealos-deploy` pipeline, Phase 1 analysis results may already
+When invoked from the `brain-github-deploy` pipeline, Phase 1 analysis results may already
 be available (loaded from `.sealos/analysis.json`).
 
 **If analysis.json data is available**, skip overlapping steps and use pre-loaded values:

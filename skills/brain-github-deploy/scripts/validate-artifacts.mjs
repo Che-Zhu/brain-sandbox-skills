@@ -7,12 +7,16 @@ import {
   validateArtifactFile,
 } from './artifact-validator.mjs'
 
-const REQUIRED_ARTIFACTS = [
+const REQUIRED_JSON_ARTIFACTS = [
   'analysis.json',
   'build-request.json',
   'build-result.json',
   'deployment-output.json',
   'delivery-manifest.json',
+]
+
+const REQUIRED_FILE_ARTIFACTS = [
+  path.join('crossplane', 'ap.yaml'),
 ]
 
 function collectProjectArtifacts(workDir) {
@@ -37,7 +41,7 @@ function collectProjectArtifacts(workDir) {
 
 function missingRequiredArtifacts(workDir) {
   const sealosDir = path.join(workDir, '.sealos')
-  return REQUIRED_ARTIFACTS
+  const missingJson = REQUIRED_JSON_ARTIFACTS
     .map((fileName) => path.join(sealosDir, fileName))
     .filter((candidate) => !fs.existsSync(candidate))
     .map((candidate) => ({
@@ -46,6 +50,49 @@ function missingRequiredArtifacts(workDir) {
       valid: false,
       errors: [{ path: '$', message: 'required artifact is missing' }],
     }))
+
+  const missingFiles = REQUIRED_FILE_ARTIFACTS
+    .map((fileName) => path.join(sealosDir, fileName))
+    .filter((candidate) => !fs.existsSync(candidate))
+    .map((candidate) => ({
+      file: candidate,
+      kind: 'file',
+      valid: false,
+      errors: [{ path: '$', message: 'required artifact is missing' }],
+    }))
+
+  return [...missingJson, ...missingFiles]
+}
+
+function validateBrainApManifest(workDir) {
+  const file = path.join(workDir, '.sealos', 'crossplane', 'ap.yaml')
+  if (!fs.existsSync(file)) return []
+
+  const raw = fs.readFileSync(file, 'utf-8')
+  const errors = []
+
+  for (const [pattern, message] of [
+    [/^apiVersion:\s*example\.crossplane\.io\/v1$/m, 'must use apiVersion example.crossplane.io/v1'],
+    [/^kind:\s*AP$/m, 'must use kind AP'],
+    [/^\s+name:\s*aps-deployment-ingress-go-templating$/m, 'must select aps-deployment-ingress-go-templating'],
+    [/^\s+image:\s*ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/m, 'must set spec.input.image to a tagged ghcr.io image'],
+    [/^\s+privatePort:\s*([1-9][0-9]{0,4})$/m, 'must set spec.input.network.privatePort'],
+  ]) {
+    if (!pattern.test(raw)) {
+      errors.push({ path: '$', message })
+    }
+  }
+
+  if (/^kind:\s*Template$/m.test(raw) || /app\.sealos\.io\/v1/.test(raw)) {
+    errors.push({ path: '$', message: 'must not emit legacy Sealos Template resources' })
+  }
+
+  return [{
+    file,
+    kind: 'brain-ap',
+    valid: errors.length === 0,
+    errors,
+  }]
 }
 
 function printAndExit(result, code) {
@@ -74,7 +121,8 @@ if (args[0] === '--dir') {
     ...validateArtifactFile(kind, file),
   }))
   const missing = missingRequiredArtifacts(resolvedWorkDir)
-  const allResults = [...results, ...missing]
+  const brainApResults = validateBrainApManifest(resolvedWorkDir)
+  const allResults = [...results, ...missing, ...brainApResults]
 
   printAndExit({
     valid: allResults.every((entry) => entry.valid),

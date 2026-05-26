@@ -1,6 +1,6 @@
 ---
 name: k8s-buildkit-job
-description: Run a temporary BuildKit daemon in the active Kubernetes sandbox namespace, then use sandbox-local buildctl to send the local build context and push a GHCR image. Use after sealos-deploy writes .sealos/build-request.json, or when creating, debugging, or inspecting sandbox BuildKit builds based on moby/buildkit buildkitd and buildctl.
+description: Run a temporary BuildKit daemon in the active Kubernetes sandbox namespace, then use sandbox-local buildctl to send the local build context and push a GHCR image. Use after brain-github-deploy writes .sealos/build-request.json, or when creating, debugging, or inspecting sandbox BuildKit builds based on moby/buildkit buildkitd and buildctl.
 compatibility: Requires kubectl access through the sandbox-provided kubeconfig and service account. The sandbox identity must be able to create Jobs, Services, and Secrets in the active namespace. Requires buildctl in the sandbox runtime. Requires GITHUB_TOKEN for GHCR push. This MVP supports sandbox-local build contexts and GHCR image output only.
 metadata:
   author: labring
@@ -13,7 +13,7 @@ Run a temporary BuildKit daemon in the active Kubernetes sandbox, then use `buil
 This skill is the build executor for Brain Sandbox Skills prepare artifacts:
 
 ```text
-sealos-deploy
+brain-github-deploy
   -> .sealos/build-request.json
   -> k8s-buildkit-job
   -> temporary buildkitd Job + Service
@@ -40,11 +40,11 @@ This skill does not:
 
 - generate Dockerfiles
 - persist local workspaces as Kubernetes volumes or uploaded artifacts
-- modify `.sealos/template/index.yaml`
+- modify `.sealos/crossplane/ap.yaml`
 - deploy to Sealos
 - run or manage a persistent shared `buildkitd` service
 
-For the current `sealos-deploy` GHCR image flow, requests must use `mode=build-required`; `reuse-image` cannot satisfy the final deployment output contract.
+For the current `brain-github-deploy` GHCR image flow, requests must use `mode=build-required`; `reuse-image` cannot satisfy the final deployment output contract.
 
 ## Important Model
 
