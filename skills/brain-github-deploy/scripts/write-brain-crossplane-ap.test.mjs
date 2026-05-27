@@ -34,6 +34,7 @@ const analysis = {
   package_manager: 'pnpm',
   port: 3000,
   databases: [],
+  object_storage: [],
   runtime_version: { node: '20', source: 'package.json' },
   env_vars: {
     NODE_ENV: { category: 'auto', default: 'production' },

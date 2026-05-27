@@ -1,33 +1,40 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://skills.sh/brain-github-deploy/schemas/deployment-output.schema.json",
-  "title": "Brain GitHub Deploy Final Output",
+  "title": "Brain GitHub Deploy API Response",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "apiVersion",
+    "kind",
     "status",
-    "image",
+    "mode",
     "message",
-    "error"
+    "error",
+    "source",
+    "image",
+    "templates",
+    "applyOrder",
+    "bindings",
+    "unresolvedInputs",
+    "warnings"
   ],
   "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "brain.skills.sh/v1alpha1"
+    },
+    "kind": {
+      "type": "string",
+      "const": "GitHubDeployResponse"
+    },
     "status": {
       "type": "string",
-      "enum": [
-        "succeeded",
-        "failed"
-      ]
+      "enum": ["succeeded", "failed"]
     },
-    "image": {
-      "anyOf": [
-        {
-          "type": "string",
-          "pattern": "^ghcr\\.io/[^\\s:]+/[^\\s:]+:[^\\s:]+$"
-        },
-        {
-          "type": "null"
-        }
-      ]
+    "mode": {
+      "type": "string",
+      "enum": ["deployable", "needs_input", "build_failed", "unsupported"]
     },
     "message": {
       "type": "string",
@@ -35,58 +42,134 @@
     },
     "error": {
       "anyOf": [
-        {
-          "type": "string",
-          "minLength": 1
-        },
-        {
-          "type": "null"
-        }
+        { "type": "string", "minLength": 1 },
+        { "type": "null" }
       ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "branch", "commit"],
+      "properties": {
+        "repository": {
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        },
+        "branch": {
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        },
+        "commit": {
+          "anyOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "digest"],
+      "properties": {
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^ghcr\\.io/[^\\s:]+/[^\\s:]+:[^\\s:]+$"
+            },
+            { "type": "null" }
+          ]
+        },
+        "digest": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:[a-fA-F0-9]{64}$"
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "templates": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/template" }
+    },
+    "applyOrder": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/binding" }
+    },
+    "unresolvedInputs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unresolvedInput" }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/warning" }
     }
   },
   "allOf": [
     {
       "if": {
-        "properties": {
-          "status": {
-            "const": "succeeded"
-          }
-        },
-        "required": [
-          "status"
-        ]
+        "properties": { "status": { "const": "succeeded" } },
+        "required": ["status"]
       },
       "then": {
         "properties": {
+          "error": { "type": "null" },
           "image": {
-            "type": "string",
-            "pattern": "^ghcr\\.io/[^\\s:]+/[^\\s:]+:[^\\s:]+$"
-          },
-          "message": {
-            "const": "Deployment image pushed to GHCR"
-          },
-          "error": {
-            "type": "null"
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^ghcr\\.io/[^\\s:]+/[^\\s:]+:[^\\s:]+$"
+              }
+            },
+            "required": ["ref"]
           }
         }
       }
     },
     {
       "if": {
+        "properties": { "mode": { "const": "deployable" } },
+        "required": ["mode"]
+      },
+      "then": {
         "properties": {
-          "status": {
-            "const": "failed"
+          "unresolvedInputs": {
+            "type": "array",
+            "maxItems": 0
           }
-        },
-        "required": [
-          "status"
-        ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "failed" } },
+        "required": ["status"]
       },
       "then": {
         "properties": {
           "image": {
-            "type": "null"
+            "type": "object",
+            "properties": {
+              "ref": { "type": "null" }
+            },
+            "required": ["ref"]
           },
           "error": {
             "type": "string",
@@ -95,5 +178,150 @@
         }
       }
     }
-  ]
+  ],
+  "$defs": {
+    "template": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "apiVersion",
+        "kind",
+        "name",
+        "namespace",
+        "action",
+        "dependsOn",
+        "manifest"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "project",
+            "application",
+            "database",
+            "object-storage",
+            "dev-environment",
+            "entrypoint",
+            "task",
+            "notification",
+            "secret",
+            "config",
+            "other"
+          ]
+        },
+        "apiVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "AP",
+            "DB",
+            "Project",
+            "DE",
+            "EntryPoint",
+            "Task",
+            "Notif",
+            "ObjectStorageBucket",
+            "Secret",
+            "ConfigMap"
+          ]
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "enum": ["apply", "create", "update", "observe"]
+        },
+        "dependsOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "manifest": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["apiVersion", "kind", "metadata"],
+          "properties": {
+            "apiVersion": { "type": "string", "minLength": 1 },
+            "kind": { "type": "string", "minLength": 1 },
+            "metadata": {
+              "type": "object",
+              "additionalProperties": true,
+              "required": ["name", "namespace"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "namespace": { "type": "string", "minLength": 1 }
+              }
+            },
+            "spec": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "type"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": ["env", "network", "ownership", "build-output", "secret-ref", "other"]
+        },
+        "env": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "description": { "type": "string", "minLength": 1 }
+      }
+    },
+    "unresolvedInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "reason"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "templateId": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "secret": { "type": "boolean" }
+      }
+    },
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "templateId": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
 }

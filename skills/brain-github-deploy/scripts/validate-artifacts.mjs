@@ -16,7 +16,7 @@ const REQUIRED_JSON_ARTIFACTS = [
 ]
 
 const REQUIRED_FILE_ARTIFACTS = [
-  path.join('crossplane', 'ap.yaml'),
+  path.join('crossplane', 'resources.yaml'),
 ]
 
 function collectProjectArtifacts(workDir) {
@@ -65,7 +65,7 @@ function missingRequiredArtifacts(workDir) {
 }
 
 function validateBrainApManifest(workDir) {
-  const file = path.join(workDir, '.sealos', 'crossplane', 'ap.yaml')
+  const file = path.join(workDir, '.sealos', 'crossplane', 'resources.yaml')
   if (!fs.existsSync(file)) return []
 
   const raw = fs.readFileSync(file, 'utf-8')
@@ -73,10 +73,10 @@ function validateBrainApManifest(workDir) {
 
   for (const [pattern, message] of [
     [/^apiVersion:\s*example\.crossplane\.io\/v1$/m, 'must use apiVersion example.crossplane.io/v1'],
-    [/^kind:\s*AP$/m, 'must use kind AP'],
-    [/^\s+name:\s*aps-deployment-ingress-go-templating$/m, 'must select aps-deployment-ingress-go-templating'],
-    [/^\s+image:\s*ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/m, 'must set spec.input.image to a tagged ghcr.io image'],
-    [/^\s+privatePort:\s*([1-9][0-9]{0,4})$/m, 'must set spec.input.network.privatePort'],
+    [/^kind:\s*AP$/m, 'must contain a kind AP resource'],
+    [/^\s+name:\s*aps-deployment-ingress-go-templating$/m, 'must select aps-deployment-ingress-go-templating for the application AP'],
+    [/^\s+image:\s*ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/m, 'must set application AP spec.input.image to a tagged ghcr.io image'],
+    [/^\s+privatePort:\s*([1-9][0-9]{0,4})$/m, 'must set application AP spec.input.network.privatePort'],
   ]) {
     if (!pattern.test(raw)) {
       errors.push({ path: '$', message })
@@ -89,7 +89,7 @@ function validateBrainApManifest(workDir) {
 
   return [{
     file,
-    kind: 'brain-ap',
+    kind: 'brain-resources',
     valid: errors.length === 0,
     errors,
   }]

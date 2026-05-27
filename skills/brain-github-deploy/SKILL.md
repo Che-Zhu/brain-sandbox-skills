@@ -10,7 +10,7 @@ metadata:
 
 Prepare a GitHub repository branch for Brain without requiring direct Sealos login or local Docker builds.
 
-This is a Brain-specific skill derived from the older Sealos deploy workflow. The real caller is Brain, not an end user typing a command. Brain supplies the repository, branch, and GitHub token, then consumes `.sealos/crossplane/ap.yaml` as a Crossplane AP claim and reconciles it into Sealos/Kubernetes resources.
+This is a Brain-specific skill derived from the older Sealos deploy workflow. The real caller is Brain, not an end user typing a command. Brain supplies the repository, branch, and GitHub token, then consumes `.sealos/deployment-output.json` as a fixed API response containing one or more Brain/Crossplane templates. The rendered `.sealos/crossplane/resources.yaml` is a convenience multi-document YAML form of `templates[].manifest`.
 
 ## Input Contract
 
@@ -30,18 +30,65 @@ The token may be supplied as the `GITHUB_TOKEN` environment variable instead of 
 
 ## Output Contract
 
-The final response must be exactly one JSON object with this shape:
+The final response must be exactly one JSON object with this fixed machine-readable shape:
 
 ```json
 {
+  "apiVersion": "brain.skills.sh/v1alpha1",
+  "kind": "GitHubDeployResponse",
   "status": "succeeded",
-  "image": "ghcr.io/owner/repo:tag",
-  "message": "Deployment image pushed to GHCR",
-  "error": null
+  "mode": "deployable",
+  "message": "Image built and Brain templates generated",
+  "error": null,
+  "source": {
+    "repository": "https://github.com/owner/repo",
+    "branch": "main",
+    "commit": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "image": {
+    "ref": "ghcr.io/owner/repo:tag",
+    "digest": null
+  },
+  "templates": [
+    {
+      "id": "ap:web",
+      "role": "application",
+      "apiVersion": "example.crossplane.io/v1",
+      "kind": "AP",
+      "name": "repo",
+      "namespace": "default",
+      "action": "apply",
+      "dependsOn": [],
+      "manifest": {
+        "apiVersion": "example.crossplane.io/v1",
+        "kind": "AP",
+        "metadata": {
+          "name": "repo",
+          "namespace": "default"
+        },
+        "spec": {}
+      }
+    }
+  ],
+  "applyOrder": ["ap:web"],
+  "bindings": [],
+  "unresolvedInputs": [],
+  "warnings": []
 }
 ```
 
-On failure, set `status` to `"failed"`, set `image` to `null`, use a concise human-readable `message`, and put the actionable error string in `error`.
+On failure, set `status` to `"failed"`, set `image.ref` to `null`, use a concise human-readable `message`, and put the actionable error string in `error`.
+
+`mode` must be one of:
+
+- `deployable` — image and all required templates are complete; `unresolvedInputs` must be empty
+- `needs_input` — image and templates were generated but required user/runtime inputs remain unresolved
+- `build_failed` — the image was not pushed successfully
+- `unsupported` — the repository cannot be represented as a deployable Brain resource graph
+
+`templates[].manifest` is the only Crossplane/Kubernetes resource body. It must be a valid Brain claim such as `apiVersion: example.crossplane.io/v1`, `kind: AP|DB|Project|DE|EntryPoint|Task|Notif`, or an explicitly supported platform resource such as `objectstorage.sealos.io/v1` `ObjectStorageBucket` plus safe Kubernetes `Secret`/`ConfigMap` support resources when required. Do not put `id`, `dependsOn`, `bindings`, or other API envelope fields inside `manifest`.
+
+Detected managed databases (`postgres`, `mysql`, `mongodb`, `redis`) are generated as Brain `DB` claim templates before `ap:web`. Detected S3-compatible object storage is generated as an `ObjectStorageBucket` template before `ap:web`; object-storage service templates such as MinIO or RustFS can still be supplied explicitly through `brain.templates` as AP template claims when the project needs to deploy the storage service itself.
 
 This version of `brain-github-deploy` is a sandbox-first workflow:
 
@@ -51,8 +98,8 @@ This version of `brain-github-deploy` is a sandbox-first workflow:
 4. write `.sealos/build-request.json`
 5. run a sandbox BuildKit build through `k8s-buildkit-job`
 6. push the deployment image to GHCR
-7. write `.sealos/crossplane/ap.yaml` for Brain's Crossplane AP contract
-8. write `.sealos/deployment-output.json`
+7. write `.sealos/deployment-output.json` as the fixed `GitHubDeployResponse`
+8. write `.sealos/crossplane/resources.yaml` from `templates[].manifest`
 
 It does not:
 
@@ -104,11 +151,12 @@ Located in `scripts/` within this skill directory (`<SKILL_DIR>/scripts/`):
 | Script | Usage | Purpose |
 |--------|-------|---------|
 | `score-model.mjs` | `node score-model.mjs <repo-dir>` | Deterministic readiness scoring (0-12) |
-| `write-brain-crossplane-ap.mjs` | `node write-brain-crossplane-ap.mjs --analysis <file> --build-result <file> --out <file> [--config <file>]` | Write the Brain Crossplane AP manifest YAML |
-| `write-deployment-output.mjs` | `node write-deployment-output.mjs --build-result <file> --out <file>` | Write the final compact deployment output JSON |
+| `write-brain-deploy-response.mjs` | `node write-brain-deploy-response.mjs --analysis <file> --build-result <file> --out <file> --yaml-out <file> [--config <file>]` | Write the fixed API response and rendered Crossplane resources YAML |
+| `write-deployment-output.mjs` | `node write-deployment-output.mjs --analysis <file> --build-result <file> --out <file> --yaml-out <file> [--config <file>]` | Compatibility entry point for `write-brain-deploy-response.mjs` |
+| `write-brain-crossplane-ap.mjs` | `node write-brain-crossplane-ap.mjs --analysis <file> --build-result <file> --out <file> [--config <file>]` | Legacy single-AP helper retained for tests and migration reference |
 | `validate-artifacts.mjs` | `node validate-artifacts.mjs --dir <work-dir>` | Validate `.sealos` JSON artifacts against enforced schemas |
 
-Helper scripts output JSON except `write-brain-crossplane-ap.mjs`, which writes AP YAML to stdout and to `--out`. Run scripts via Bash and parse or validate the expected artifact type.
+Helper scripts output JSON except rendered YAML written through `--yaml-out`. Run scripts via Bash and parse or validate the expected artifact type.
 
 ## Internal Skill Dependencies
 
@@ -120,7 +168,7 @@ This skill references co-installed internal skills on demand:
 ├── dockerfile-skill/        ← Phase 2: Dockerfile generation knowledge
 ├── k8s-buildkit-job/        ← Phase 4: sandbox BuildKit execution
 ├── cloud-native-readiness/  ← Phase 1: assessment criteria
-└── docker-to-sealos/        ← legacy Sealos template conversion references, not used by the Brain AP output path
+└── docker-to-sealos/        ← legacy Sealos template conversion references, not the API response contract
 ```
 
 ## Phase Overview
@@ -132,8 +180,8 @@ This skill references co-installed internal skills on demand:
 | 2 — Dockerfile | Reuse or generate Dockerfile | Existing valid Dockerfile can be reused |
 | 3 — Build Context | Verify sandbox-local build inputs | — |
 | 4 — Build And Push | Write `build-request.json`, run BuildKit, push GHCR image, resolve `build-result.json` | — |
-| 5 — Brain Crossplane | Generate `.sealos/crossplane/ap.yaml` from the resolved image | Existing valid AP manifest can be reused |
-| 6 — Finish | Write `delivery-manifest.json`, write `deployment-output.json`, return compact JSON | — |
+| 5 — Brain Templates | Generate fixed response templates and `.sealos/crossplane/resources.yaml` from the resolved image and Brain resource plan | Existing valid response/resources can be reused |
+| 6 — Finish | Write `delivery-manifest.json`, validate artifacts, return `GitHubDeployResponse` JSON | — |
 
 ## Decision Flow
 
@@ -156,13 +204,13 @@ Input (Repository + branch + GitHub token)
 [Phase 4] Build and push GHCR image
   │
   ▼
-[Phase 5] Generate Brain Crossplane AP
+[Phase 5] Generate Brain templates
   │
   ▼
 [Phase 6] Finish with deployment output JSON
   │
   ▼
-Done — deployment image pushed to GHCR
+Done — deployment image pushed to GHCR and Brain templates generated
 ```
 
-Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` for the GHCR push path. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig. The final Brain-visible answer must follow the output contract JSON and must not include token material.
+Execution rule: this version must never require Docker daemon access, Sealos auth, GitHub auth prompts, workspace switching, or direct deploy as entry prerequisites. It may require `buildctl`, `kubectl`, and `GITHUB_TOKEN` for the GHCR push path. When that happens, use only the active sandbox namespace and current service account instead of assuming `default` or switching to an admin kubeconfig. The final Brain-visible answer must follow the fixed `GitHubDeployResponse` contract and must not include token material.

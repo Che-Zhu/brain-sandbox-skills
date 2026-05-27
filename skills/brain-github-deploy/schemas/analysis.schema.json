@@ -14,6 +14,7 @@
     "package_manager",
     "port",
     "databases",
+    "object_storage",
     "runtime_version",
     "env_vars",
     "has_dockerfile",
@@ -165,6 +166,16 @@
           "mongodb",
           "redis",
           "sqlite"
+        ]
+      }
+    },
+    "object_storage": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "s3"
         ]
       }
     },

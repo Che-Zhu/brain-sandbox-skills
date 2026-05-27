@@ -66,6 +66,12 @@ function validateType(expectedType, value) {
 }
 
 function validateAgainstSchema(schema, value, pointer = '$', errors = []) {
+  if (schema.$ref) {
+    const refSchema = resolveLocalRef(schema.$ref)
+    validateAgainstSchema(refSchema, value, pointer, errors)
+    return errors
+  }
+
   if (schema.anyOf) {
     const branches = schema.anyOf.map((candidate) => {
       const branchErrors = []
@@ -90,6 +96,23 @@ function validateAgainstSchema(schema, value, pointer = '$', errors = []) {
       pushError(errors, pointer, `expected exactly one schema match, got ${validCount}`)
     }
     return errors
+  }
+
+  if (schema.allOf) {
+    for (const candidate of schema.allOf) {
+      validateAgainstSchema(candidate, value, pointer, errors)
+    }
+  }
+
+  if (schema.if) {
+    const conditionErrors = []
+    validateAgainstSchema(schema.if, value, pointer, conditionErrors)
+    if (conditionErrors.length === 0 && schema.then) {
+      validateAgainstSchema(schema.then, value, pointer, errors)
+    }
+    if (conditionErrors.length > 0 && schema.else) {
+      validateAgainstSchema(schema.else, value, pointer, errors)
+    }
   }
 
   if (Object.prototype.hasOwnProperty.call(schema, 'const') && value !== schema.const) {
@@ -122,10 +145,46 @@ function validateAgainstSchema(schema, value, pointer = '$', errors = []) {
       validateNumberSchema(schema, value, pointer, errors)
       break
     default:
+      if (
+        isPlainObject(value) &&
+        (
+          schema.required ||
+          schema.properties ||
+          schema.patternProperties ||
+          Object.prototype.hasOwnProperty.call(schema, 'additionalProperties') ||
+          typeof schema.minProperties === 'number'
+        )
+      ) {
+        validateObjectSchema(schema, value, pointer, errors)
+      }
       break
   }
 
   return errors
+}
+
+const schemaStack = []
+
+function resolveLocalRef(ref) {
+  if (!ref.startsWith('#/')) {
+    throw new Error(`Unsupported schema ref: ${ref}`)
+  }
+
+  const root = schemaStack[schemaStack.length - 1]
+  if (!root) {
+    throw new Error(`Cannot resolve schema ref without root schema: ${ref}`)
+  }
+
+  return ref
+    .slice(2)
+    .split('/')
+    .reduce((current, part) => {
+      const key = part.replaceAll('~1', '/').replaceAll('~0', '~')
+      if (!Object.prototype.hasOwnProperty.call(current, key)) {
+        throw new Error(`Schema ref not found: ${ref}`)
+      }
+      return current[key]
+    }, root)
 }
 
 function validateObjectSchema(schema, value, pointer, errors) {
@@ -383,7 +442,7 @@ function validateDeliveryManifestSemantics(data, errors) {
     '.sealos/analysis.json',
     '.sealos/build-request.json',
     '.sealos/build-result.json',
-    '.sealos/crossplane/ap.yaml',
+    '.sealos/crossplane/resources.yaml',
     '.sealos/deployment-output.json',
   ]) {
     if (!artifactSet.has(requiredArtifact)) {
@@ -410,12 +469,11 @@ function validateDeliveryManifestSemantics(data, errors) {
 
 function validateDeploymentOutputSemantics(data, errors) {
   if (data.status === 'succeeded') {
-    if (typeof data.image !== 'string' || !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.image)) {
-      pushError(errors, '$.image', 'must be a tagged ghcr.io image when status is succeeded')
-    }
-
-    if (data.message !== 'Deployment image pushed to GHCR') {
-      pushError(errors, '$.message', 'must equal "Deployment image pushed to GHCR" when status is succeeded')
+    if (
+      typeof data.image?.ref !== 'string' ||
+      !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.image.ref)
+    ) {
+      pushError(errors, '$.image.ref', 'must be a tagged ghcr.io image when status is succeeded')
     }
 
     if (data.error !== null) {
@@ -424,13 +482,103 @@ function validateDeploymentOutputSemantics(data, errors) {
   }
 
   if (data.status === 'failed') {
-    if (data.image !== null) {
-      pushError(errors, '$.image', 'must be null when status is failed')
+    if (data.image.ref !== null) {
+      pushError(errors, '$.image.ref', 'must be null when status is failed')
     }
 
     if (typeof data.error !== 'string' || data.error.length === 0) {
       pushError(errors, '$.error', 'must be a non-empty string when status is failed')
     }
+  }
+
+  const templateIds = new Set()
+  for (let index = 0; index < data.templates.length; index += 1) {
+    const template = data.templates[index]
+    const pointer = `$.templates[${index}]`
+
+    if (templateIds.has(template.id)) {
+      pushError(errors, `${pointer}.id`, 'must be unique')
+    }
+    templateIds.add(template.id)
+
+    if (template.apiVersion !== template.manifest.apiVersion) {
+      pushError(errors, `${pointer}.apiVersion`, 'must match manifest.apiVersion')
+    }
+
+    if (template.kind !== template.manifest.kind) {
+      pushError(errors, `${pointer}.kind`, 'must match manifest.kind')
+    }
+
+    if (template.name !== template.manifest.metadata?.name) {
+      pushError(errors, `${pointer}.name`, 'must match manifest.metadata.name')
+    }
+
+    if (template.namespace !== template.manifest.metadata?.namespace) {
+      pushError(errors, `${pointer}.namespace`, 'must match manifest.metadata.namespace')
+    }
+
+    const expectedApiVersion = apiVersionForTemplateKind(template.kind)
+    if (expectedApiVersion && template.manifest.apiVersion !== expectedApiVersion) {
+      pushError(errors, `${pointer}.manifest.apiVersion`, `must be ${expectedApiVersion} for kind ${template.kind}`)
+    }
+
+    if (template.kind === 'ObjectStorageBucket' && !['private', 'publicRead', 'publicReadwrite'].includes(template.manifest.spec?.policy)) {
+      pushError(errors, `${pointer}.manifest.spec.policy`, 'must be private, publicRead, or publicReadwrite')
+    }
+
+    if (template.manifest.kind === 'Template' || template.manifest.apiVersion === 'app.sealos.io/v1') {
+      pushError(errors, `${pointer}.manifest`, 'must not contain legacy Sealos Template resources')
+    }
+  }
+
+  for (let index = 0; index < data.applyOrder.length; index += 1) {
+    const id = data.applyOrder[index]
+    if (!templateIds.has(id)) {
+      pushError(errors, `$.applyOrder[${index}]`, 'must reference an existing template id')
+    }
+  }
+
+  for (let index = 0; index < data.templates.length; index += 1) {
+    for (let depIndex = 0; depIndex < data.templates[index].dependsOn.length; depIndex += 1) {
+      const id = data.templates[index].dependsOn[depIndex]
+      if (!templateIds.has(id)) {
+        pushError(errors, `$.templates[${index}].dependsOn[${depIndex}]`, 'must reference an existing template id')
+      }
+    }
+  }
+
+  for (let index = 0; index < data.bindings.length; index += 1) {
+    const binding = data.bindings[index]
+    if (!templateIds.has(binding.from)) {
+      pushError(errors, `$.bindings[${index}].from`, 'must reference an existing template id')
+    }
+    if (!templateIds.has(binding.to)) {
+      pushError(errors, `$.bindings[${index}].to`, 'must reference an existing template id')
+    }
+  }
+
+  if (data.mode === 'deployable' && data.unresolvedInputs.length > 0) {
+    pushError(errors, '$.unresolvedInputs', 'must be empty when mode is deployable')
+  }
+}
+
+function apiVersionForTemplateKind(kind) {
+  switch (kind) {
+    case 'AP':
+    case 'DB':
+    case 'Project':
+    case 'DE':
+    case 'EntryPoint':
+    case 'Task':
+    case 'Notif':
+      return 'example.crossplane.io/v1'
+    case 'ObjectStorageBucket':
+      return 'objectstorage.sealos.io/v1'
+    case 'Secret':
+    case 'ConfigMap':
+      return 'v1'
+    default:
+      return null
   }
 }
 
@@ -467,9 +615,14 @@ export function validateArtifactData(kind, data) {
   const schema = loadSchema(kind)
   const errors = []
 
-  validateAgainstSchema(schema, data, '$', errors)
-  if (errors.length === 0) {
-    SEMANTIC_VALIDATORS[kind](data, errors)
+  schemaStack.push(schema)
+  try {
+    validateAgainstSchema(schema, data, '$', errors)
+    if (errors.length === 0) {
+      SEMANTIC_VALIDATORS[kind](data, errors)
+    }
+  } finally {
+    schemaStack.pop()
   }
 
   return {

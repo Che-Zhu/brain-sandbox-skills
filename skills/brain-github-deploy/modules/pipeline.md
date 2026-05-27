@@ -18,10 +18,10 @@ All build-and-prepare outputs are written under `.sealos/` in `WORK_DIR`:
 ├── analysis.json             ← project analysis snapshot
 ├── build-request.json        ← build execution contract
 ├── build-result.json         ← resolved pushed GHCR image result from BuildKit
-├── deployment-output.json    ← compact final response object
+├── deployment-output.json    ← fixed GitHubDeployResponse API response
 ├── delivery-manifest.json    ← manifest of generated workflow artifacts
 └── crossplane/
-    └── ap.yaml               ← Brain Crossplane AP claim
+    └── resources.yaml        ← rendered multi-document YAML from templates[].manifest
 ```
 
 JSON artifacts under `.sealos/` are governed by explicit schemas in `<SKILL_DIR>/schemas/`:
@@ -70,19 +70,56 @@ Supported keys:
     "public_access": true,
     "replicas": 1,
     "image_pull_policy": "Always",
+    "object_storage": {
+      "enabled": true,
+      "bucket_name": "my-app-bucket",
+      "policy": "private"
+    },
     "resources": {
       "requests": { "cpu": "200m", "memory": "204Mi" },
       "limits": { "cpu": "2000m", "memory": "2048Mi" }
-    }
+    },
+    "templates": [
+      {
+        "id": "db:main",
+        "role": "database",
+        "manifest": {
+          "apiVersion": "example.crossplane.io/v1",
+          "kind": "DB",
+          "metadata": {
+            "name": "my-app-postgresql",
+            "namespace": "default"
+          },
+          "spec": {
+            "crossplane": {
+              "compositionRef": {
+                "name": "dbs-postgresql-kubeblocks-go-templating"
+              }
+            },
+            "engine": "postgresql",
+            "quota": "xs"
+          }
+        }
+      }
+    ],
+    "bindings": [
+      { "from": "ap:web", "to": "db:main", "type": "env", "env": ["DATABASE_URL"] }
+    ],
+    "unresolved_inputs": [],
+    "warnings": []
   }
 }
 ```
 
 All fields are optional. If a field is present, it overrides the corresponding auto-detected value.
 
+`brain.templates` is the extension point for additional Brain resources discovered or provided by runtime. Each entry becomes one `templates[]` item in the final API response. The `manifest` field is the Crossplane/Kubernetes resource body and must not contain envelope fields such as `id`, `dependsOn`, or `bindings`. Use `brain.bindings` to describe AP-to-DB, AP-to-object-storage, ownership, or secret-reference relationships for callers.
+
+`brain.object_storage` controls automatic S3-compatible bucket generation. When it is omitted, detected `analysis.object_storage=["s3"]` creates an `ObjectStorageBucket` template with `role=object-storage`. Set `brain.object_storage.enabled=false` to suppress this, or provide an explicit object-storage resource through `brain.templates` when Brain/runtime has a more precise plan. Deploying an object storage service such as MinIO or RustFS should be represented as an explicit AP template claim, not as the generic bucket dependency.
+
 `target_image`, when provided, must be a tagged `ghcr.io/...` image reference. Do not accept non-GHCR targets in this sandbox skill, because the provided GitHub token is the registry credential for the expected push.
 
-`skip_phases` may only skip phases whose required artifacts already exist and validate. It must not skip the BuildKit push phase or the finish phase, because the final response contract depends on `.sealos/build-result.json` and `.sealos/deployment-output.json`. If `crossplane` is skipped, `.sealos/crossplane/ap.yaml` must already be a valid Brain AP claim for the pushed image.
+`skip_phases` may only skip phases whose required artifacts already exist and validate. It must not skip the BuildKit push phase or the finish phase, because the final response contract depends on `.sealos/build-result.json` and `.sealos/deployment-output.json`. If `crossplane` is skipped, `.sealos/deployment-output.json` must already contain a valid `GitHubDeployResponse` whose `templates[].manifest` includes the pushed image, and `.sealos/crossplane/resources.yaml` must match those manifests.
 
 ## Resume Detection
 
@@ -95,7 +132,7 @@ If any of these artifacts already exist:
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
 - `.sealos/deployment-output.json`
-- `.sealos/crossplane/ap.yaml`
+- `.sealos/crossplane/resources.yaml`
 - `.sealos/delivery-manifest.json`
 
 report to Brain/caller:
@@ -112,7 +149,7 @@ If restart, remove:
 - `.sealos/build-request.json`
 - `.sealos/build-result.json`
 - `.sealos/deployment-output.json`
-- `.sealos/crossplane/ap.yaml`
+- `.sealos/crossplane/resources.yaml`
 - `.sealos/delivery-manifest.json`
 
 ## Phase 1: Assess
@@ -160,6 +197,7 @@ After Phase 1, write `.sealos/analysis.json`:
   "package_manager": "<package manager>",
   "port": "<primary port>",
   "databases": ["<detected database types>"],
+  "object_storage": ["<detected object storage types>"],
   "runtime_version": { "<language>": "<major version>", "source": "<detection source>" },
   "env_vars": {},
   "has_dockerfile": false,
@@ -329,33 +367,40 @@ Expected output:
 Stop the pipeline if `.sealos/build-result.json.status` is `failed`.
 Stop the pipeline if `.sealos/build-result.json.status` is anything other than `succeeded`; the final success contract requires a pushed GHCR image.
 
-## Phase 5: Generate Brain Crossplane AP
+## Phase 5: Generate Brain Templates
 
-Generate `.sealos/crossplane/ap.yaml` for Brain using the pushed image from `.sealos/build-result.json`.
+Generate `.sealos/deployment-output.json` and `.sealos/crossplane/resources.yaml` for Brain using the pushed image from `.sealos/build-result.json`.
 
 Key rules:
 
-- emit a single valid Brain AP claim: `apiVersion: example.crossplane.io/v1`, `kind: AP`
-- select Brain's default deployment composition with `spec.crossplane.compositionRef.name=aps-deployment-ingress-go-templating`
-- set `spec.input.image` to `build-result.json.image.image_ref`
-- set `spec.input.network.privatePort` from `.sealos/config.json.brain.port`, `.sealos/config.json.port`, or `analysis.json.port`
-- set `spec.input.network.platformAddresses` only when Brain public access is enabled and a routing domain is available
-- set `metadata.labels.region` from `.sealos/config.json.brain.region` when public access is expected
-- set `spec.input.env` from `analysis.json.env_vars` plus `.sealos/config.json.env_overrides`; stop if a required env var has no value
-- set conservative fixed replicas and resources under `spec.resource.replicaStrategy`, `spec.resource.requests`, and `spec.resource.limits`
-- do not emit Sealos `Template`, `App`, direct Deployment, Service, Ingress, or EntryPoint resources; Brain's Crossplane Composition owns those generated resources
+- emit a single fixed API response object: `apiVersion=brain.skills.sh/v1alpha1`, `kind=GitHubDeployResponse`
+- emit one or more `templates[]`; each `templates[].manifest` must be a valid Brain/Crossplane claim or explicitly allowed Kubernetes support resource
+- always include the application AP template as `id=ap:web`, `kind=AP`, `role=application`
+- select Brain's default deployment composition for `ap:web` with `spec.crossplane.compositionRef.name=aps-deployment-ingress-go-templating`
+- set `ap:web.manifest.spec.input.image` to `build-result.json.image.image_ref`
+- set `ap:web.manifest.spec.input.network.privatePort` from `.sealos/config.json.brain.port`, `.sealos/config.json.port`, or `analysis.json.port`
+- set `ap:web.manifest.spec.input.network.platformAddresses` only when Brain public access is enabled and a routing domain is available
+- set `ap:web.manifest.metadata.labels.region` from `.sealos/config.json.brain.region` when public access is expected
+- set `ap:web.manifest.spec.input.env` from `analysis.json.env_vars` plus `.sealos/config.json.env_overrides`; if required env values remain missing, set `mode=needs_input` and list them in `unresolvedInputs`
+- set conservative fixed replicas and resources under `ap:web.manifest.spec.resource.replicaStrategy`, `spec.resource.requests`, and `spec.resource.limits`
+- auto-generate Brain `DB` templates for detected managed databases (`postgres`, `mysql`, `mongodb`, `redis`) unless equivalent templates are already supplied
+- auto-generate an `objectstorage.sealos.io/v1` `ObjectStorageBucket` template for detected S3-compatible object storage unless disabled or explicitly supplied
+- put dependency resources such as DB claims, object storage bucket resources, object storage AP service templates, Project claims, Tasks, DEs, or Notifs in additional `templates[]` entries, not inside the AP manifest
+- put resource graph metadata in response-level `applyOrder`, `templates[].dependsOn`, and `bindings`; never put those fields inside `templates[].manifest`
+- do not emit legacy Sealos `Template`, `App`, direct Deployment, Service, Ingress, or EntryPoint resources for the generic deployment path; Brain's Crossplane Compositions own generated resources
 
 Generate with:
 
 ```bash
-node "<SKILL_DIR>/scripts/write-brain-crossplane-ap.mjs" \
+node "<SKILL_DIR>/scripts/write-brain-deploy-response.mjs" \
   --analysis "$WORK_DIR/.sealos/analysis.json" \
   --build-result "$WORK_DIR/.sealos/build-result.json" \
   --config "$WORK_DIR/.sealos/config.json" \
-  --out "$WORK_DIR/.sealos/crossplane/ap.yaml"
+  --out "$WORK_DIR/.sealos/deployment-output.json" \
+  --yaml-out "$WORK_DIR/.sealos/crossplane/resources.yaml"
 ```
 
-The generated AP is intended for Brain to apply through its AP create API or by `kubectl apply`. Brain's `aps-deployment-ingress-go-templating` Composition then reconciles Deployment, Service, optional Ingress, EntryPoint, status, and config backup resources. For private GHCR images, the target namespace must contain Brain's `ghcr-cred` image pull secret.
+The generated response is intended for Brain or another caller to parse directly. To deploy, apply each `templates[].manifest` in `applyOrder`, or apply the rendered `.sealos/crossplane/resources.yaml` when a YAML interface is required. Brain's `aps-deployment-ingress-go-templating` Composition then reconciles Deployment, Service, optional Ingress, EntryPoint, status, and config backup resources. For private GHCR images, the target namespace must contain Brain's `ghcr-cred` image pull secret.
 
 ## Phase 6: Finish
 
@@ -369,23 +414,26 @@ Write `.sealos/delivery-manifest.json`:
     ".sealos/analysis.json",
     ".sealos/build-request.json",
     ".sealos/build-result.json",
-    ".sealos/crossplane/ap.yaml",
+    ".sealos/crossplane/resources.yaml",
     ".sealos/deployment-output.json",
     "Dockerfile"
   ],
-  "crossplane_path": ".sealos/crossplane/ap.yaml",
+  "crossplane_path": ".sealos/crossplane/resources.yaml",
   "build_request_path": ".sealos/build-request.json",
   "build_result_path": ".sealos/build-result.json",
   "deployment_output_path": ".sealos/deployment-output.json"
 }
 ```
 
-Write `.sealos/deployment-output.json` from the BuildKit result:
+If Phase 5 did not already write `.sealos/deployment-output.json`, write it from the BuildKit result:
 
 ```bash
-node "<SKILL_DIR>/scripts/write-deployment-output.mjs" \
+node "<SKILL_DIR>/scripts/write-brain-deploy-response.mjs" \
+  --analysis "$WORK_DIR/.sealos/analysis.json" \
   --build-result "$WORK_DIR/.sealos/build-result.json" \
-  --out "$WORK_DIR/.sealos/deployment-output.json"
+  --config "$WORK_DIR/.sealos/config.json" \
+  --out "$WORK_DIR/.sealos/deployment-output.json" \
+  --yaml-out "$WORK_DIR/.sealos/crossplane/resources.yaml"
 ```
 
 If the pipeline fails before `.sealos/build-result.json` exists, write a failed output with the same helper:
@@ -405,10 +453,10 @@ node "<SKILL_DIR>/scripts/validate-artifacts.mjs" --dir "$WORK_DIR"
 
 At the end, present:
 
-Return exactly the compact JSON from `.sealos/deployment-output.json` and nothing else:
+Return exactly the JSON from `.sealos/deployment-output.json` and nothing else:
 
 ```json
-{"status":"succeeded","image":"ghcr.io/owner/repo:tag","message":"Deployment image pushed to GHCR","error":null}
+{"apiVersion":"brain.skills.sh/v1alpha1","kind":"GitHubDeployResponse","status":"succeeded","mode":"deployable","message":"Image built and Brain templates generated","error":null,"source":{"repository":"https://github.com/owner/repo","branch":"main","commit":"0123456789abcdef0123456789abcdef01234567"},"image":{"ref":"ghcr.io/owner/repo:tag","digest":null},"templates":[],"applyOrder":[],"bindings":[],"unresolvedInputs":[],"warnings":[]}
 ```
 
-If the pipeline fails before `build-result.json` exists, write the same shape with `status="failed"`, `image=null`, a concise `message`, and an actionable `error`. Never include the GitHub token in the response.
+If the pipeline fails before `build-result.json` exists, write the same shape with `status="failed"`, `mode="build_failed"` or `unsupported`, `image.ref=null`, a concise `message`, and an actionable `error`. Never include the GitHub token in the response.
