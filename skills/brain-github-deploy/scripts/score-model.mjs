@@ -297,6 +297,9 @@ function detectSignals(repoDir) {
   if (state.uses_redis) databases.push('redis');
   if (state.uses_sqlite) databases.push('sqlite');
 
+  const object_storage = [];
+  if (state.uses_s3) object_storage.push('s3');
+
   // ── Runtime Version Detection ──
   const runtime_version = {};
   if (lang.node) {
@@ -369,7 +372,7 @@ function detectSignals(repoDir) {
     }
   }
 
-  return { lang, fw, http, state, config, docker, mono, lifecycle, pm, port, databases, runtime_version };
+  return { lang, fw, http, state, config, docker, mono, lifecycle, pm, port, databases, object_storage, runtime_version };
 }
 
 // ─── Scoring Algorithm ──────────────────────────────────────
@@ -525,6 +528,7 @@ function scoreProject(repoDir) {
       port: s.port.value || null,
       port_source: s.port.source,
       databases: s.databases,
+      object_storage: s.object_storage,
       runtime_version: s.runtime_version,
     },
   };

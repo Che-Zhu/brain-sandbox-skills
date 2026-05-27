@@ -33,7 +33,7 @@
     },
     "crossplane_path": {
       "type": "string",
-      "const": ".sealos/crossplane/ap.yaml"
+      "const": ".sealos/crossplane/resources.yaml"
     },
     "build_request_path": {
       "type": "string",

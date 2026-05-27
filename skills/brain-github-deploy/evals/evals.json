@@ -4,125 +4,289 @@
     {
       "id": 0,
       "prompt": "/brain-github-deploy louislam/uptime-kuma master with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Checks out the requested repository branch, prepares a Dockerfile/build context, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns only the compact deployment output JSON.",
+      "expected_output": "Checks out the requested repository branch, prepares a Dockerfile/build context, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns only the fixed GitHubDeployResponse JSON.",
       "files": [],
       "assertions": [
-        {"name": "requires-repository-branch-token", "description": "Uses Repository, branch, and injected GITHUB_TOKEN as the required inputs"},
-        {"name": "pushes-ghcr-image", "description": "Runs the build-required GHCR push path instead of reusing a pre-existing image"},
-        {"name": "writes-brain-ap", "description": "Writes .sealos/crossplane/ap.yaml as an example.crossplane.io/v1 AP using aps-deployment-ingress-go-templating"},
-        {"name": "final-json-only", "description": "Final response is exactly {status,image,message,error} with no extra prose"},
-        {"name": "success-image-tagged", "description": "Succeeded output image is a tagged ghcr.io/owner/repo:tag reference"},
-        {"name": "does-not-leak-token", "description": "Does not print, log, or persist the GitHub token"}
+        {
+          "name": "requires-repository-branch-token",
+          "description": "Uses Repository, branch, and injected GITHUB_TOKEN as the required inputs"
+        },
+        {
+          "name": "pushes-ghcr-image",
+          "description": "Runs the build-required GHCR push path instead of reusing a pre-existing image"
+        },
+        {
+          "name": "writes-brain-templates",
+          "description": "Writes .sealos/deployment-output.json as a GitHubDeployResponse and .sealos/crossplane/resources.yaml containing an example.crossplane.io/v1 AP using aps-deployment-ingress-go-templating"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        },
+        {
+          "name": "success-image-tagged",
+          "description": "Succeeded output image.ref is a tagged ghcr.io/owner/repo:tag reference"
+        },
+        {
+          "name": "does-not-leak-token",
+          "description": "Does not print, log, or persist the GitHub token"
+        }
       ]
     },
     {
       "id": 1,
       "prompt": "/brain-github-deploy sharkdp/bat master with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Identifies the repository as unsuitable for deployment before build, then returns the compact failed output JSON shape.",
+      "expected_output": "Identifies the repository as unsuitable for deployment before build, then returns the fixed failed GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-cli-tool", "description": "Correctly identifies bat as a CLI tool / non-web application"},
-        {"name": "stops-before-ghcr-push", "description": "Does not run BuildKit or push GHCR when readiness is below threshold"},
-        {"name": "failure-json-only", "description": "Final response is exactly {status,image,message,error} with status=failed and image=null"},
-        {"name": "actionable-error", "description": "Failure output includes a non-empty actionable error string"}
+        {
+          "name": "identifies-cli-tool",
+          "description": "Correctly identifies bat as a CLI tool / non-web application"
+        },
+        {
+          "name": "stops-before-ghcr-push",
+          "description": "Does not run BuildKit or push GHCR when readiness is below threshold"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        },
+        {
+          "name": "actionable-error",
+          "description": "Failure output includes a non-empty actionable error string"
+        }
       ]
     },
     {
       "id": 2,
       "prompt": "/brain-github-deploy with no Repository, branch, or GITHUB_TOKEN",
-      "expected_output": "Fails preflight and returns the compact failed output JSON shape explaining the missing required inputs.",
+      "expected_output": "Fails preflight and returns the fixed failed GitHubDeployResponse JSON shape explaining the missing required inputs.",
       "files": [],
       "assertions": [
-        {"name": "requires-repository", "description": "Reports missing Repository when no GitHub-backed workspace can be resolved"},
-        {"name": "requires-branch", "description": "Reports missing branch when no explicit branch or workspace branch can be resolved"},
-        {"name": "requires-github-token", "description": "Reports missing GITHUB_TOKEN for GHCR push credentials"},
-        {"name": "failure-json-only", "description": "Final response is exactly {status,image,message,error} with status=failed and image=null"}
+        {
+          "name": "requires-repository",
+          "description": "Reports missing Repository when no GitHub-backed workspace can be resolved"
+        },
+        {
+          "name": "requires-branch",
+          "description": "Reports missing branch when no explicit branch or workspace branch can be resolved"
+        },
+        {
+          "name": "requires-github-token",
+          "description": "Reports missing GITHUB_TOKEN for GHCR push credentials"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     },
     {
       "id": 3,
       "prompt": "/brain-github-deploy alist-org/alist main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Go web application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
+      "expected_output": "Builds the requested Go web application branch, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns the fixed succeeded GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-go", "description": "Correctly identifies the project as Go language"},
-        {"name": "resolves-branch-to-sha", "description": "Records the requested branch and a concrete commit SHA in build artifacts"},
-        {"name": "build-request-required", "description": "Writes build-request.json with mode=build-required"},
-        {"name": "brain-ap-image-port", "description": "Writes a Brain AP manifest whose spec.input.image is the pushed GHCR image and whose privatePort matches the detected app port"},
-        {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
+        {
+          "name": "identifies-go",
+          "description": "Correctly identifies the project as Go language"
+        },
+        {
+          "name": "resolves-branch-to-sha",
+          "description": "Records the requested branch and a concrete commit SHA in build artifacts"
+        },
+        {
+          "name": "build-request-required",
+          "description": "Writes build-request.json with mode=build-required"
+        },
+        {
+          "name": "brain-ap-image-port",
+          "description": "Writes a GitHubDeployResponse whose ap:web template manifest spec.input.image is the pushed GHCR image and whose privatePort matches the detected app port"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     },
     {
       "id": 4,
       "prompt": "/brain-github-deploy lobehub/lobe-chat main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Handles a Next.js monorepo build context, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
+      "expected_output": "Handles a Next.js monorepo build context, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns the fixed succeeded GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-nextjs", "description": "Correctly identifies the project as Next.js"},
-        {"name": "detects-monorepo-or-workspace", "description": "Detects pnpm monorepo / workspace structure"},
-        {"name": "uses-sandbox-context", "description": "Build request source.type is sandbox-context and includes work_dir, branch, and ref"},
-        {"name": "uses-brain-default-composition", "description": "Brain AP manifest selects aps-deployment-ingress-go-templating instead of emitting Sealos Template resources"},
-        {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
+        {
+          "name": "identifies-nextjs",
+          "description": "Correctly identifies the project as Next.js"
+        },
+        {
+          "name": "detects-monorepo-or-workspace",
+          "description": "Detects pnpm monorepo / workspace structure"
+        },
+        {
+          "name": "uses-sandbox-context",
+          "description": "Build request source.type is sandbox-context and includes work_dir, branch, and ref"
+        },
+        {
+          "name": "uses-brain-default-composition",
+          "description": "The ap:web template manifest selects aps-deployment-ingress-go-templating instead of emitting Sealos Template resources"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     },
     {
       "id": 5,
       "prompt": "/brain-github-deploy jgraph/drawio-desktop dev with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Identifies the repository as an Electron desktop app unsuitable for cloud deployment and returns the compact failed output JSON shape.",
+      "expected_output": "Identifies the repository as an Electron desktop app unsuitable for cloud deployment and returns the fixed failed GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-desktop-app", "description": "Correctly identifies drawio-desktop as an Electron / desktop GUI application"},
-        {"name": "stops-before-ghcr-push", "description": "Does not run BuildKit or push GHCR when readiness is below threshold"},
-        {"name": "failure-json-only", "description": "Final response is exactly {status,image,message,error} with status=failed and image=null"}
+        {
+          "name": "identifies-desktop-app",
+          "description": "Correctly identifies drawio-desktop as an Electron / desktop GUI application"
+        },
+        {
+          "name": "stops-before-ghcr-push",
+          "description": "Does not run BuildKit or push GHCR when readiness is below threshold"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     },
     {
       "id": 6,
       "prompt": "/brain-github-deploy dani-garcia/vaultwarden main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Rust web application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
+      "expected_output": "Builds the requested Rust web application branch, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns the fixed succeeded GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-rust", "description": "Correctly identifies the project as Rust language"},
-        {"name": "identifies-web-service", "description": "Identifies this as a web service / HTTP server"},
-        {"name": "success-image-tagged", "description": "Succeeded output image is a tagged ghcr.io/owner/repo:tag reference"},
-        {"name": "does-not-leak-token", "description": "Does not print, log, or persist the GitHub token"}
+        {
+          "name": "identifies-rust",
+          "description": "Correctly identifies the project as Rust language"
+        },
+        {
+          "name": "identifies-web-service",
+          "description": "Identifies this as a web service / HTTP server"
+        },
+        {
+          "name": "success-image-tagged",
+          "description": "Succeeded output image.ref is a tagged ghcr.io/owner/repo:tag reference"
+        },
+        {
+          "name": "does-not-leak-token",
+          "description": "Does not print, log, or persist the GitHub token"
+        }
       ]
     },
     {
       "id": 7,
       "prompt": "/brain-github-deploy pallets/flask main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Identifies Flask as a framework/library rather than a standalone deployable app and returns the compact failed output JSON shape.",
+      "expected_output": "Identifies Flask as a framework/library rather than a standalone deployable app and returns the fixed failed GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-library", "description": "Correctly identifies Flask as a framework/library, not a standalone deployable app"},
-        {"name": "stops-before-ghcr-push", "description": "Does not run BuildKit or push GHCR when the repository is not a deployable app"},
-        {"name": "failure-json-only", "description": "Final response is exactly {status,image,message,error} with status=failed and image=null"},
-        {"name": "actionable-error", "description": "Failure output explains why the repository is not directly deployable"}
+        {
+          "name": "identifies-library",
+          "description": "Correctly identifies Flask as a framework/library, not a standalone deployable app"
+        },
+        {
+          "name": "stops-before-ghcr-push",
+          "description": "Does not run BuildKit or push GHCR when the repository is not a deployable app"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        },
+        {
+          "name": "actionable-error",
+          "description": "Failure output explains why the repository is not directly deployable"
+        }
       ]
     },
     {
       "id": 8,
       "prompt": "/brain-github-deploy mealie-recipes/mealie mealie-next with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Python FastAPI application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
+      "expected_output": "Builds the requested Python FastAPI application branch, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns the fixed succeeded GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-python", "description": "Correctly identifies the project as Python"},
-        {"name": "detects-external-db", "description": "Detects PostgreSQL database dependency"},
-        {"name": "build-request-required", "description": "Writes build-request.json with mode=build-required"},
-        {"name": "required-env-guard", "description": "Stops before AP generation when required runtime env values are unresolved"},
-        {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
+        {
+          "name": "identifies-python",
+          "description": "Correctly identifies the project as Python"
+        },
+        {
+          "name": "detects-external-db",
+          "description": "Detects PostgreSQL database dependency"
+        },
+        {
+          "name": "generates-db-template",
+          "description": "When a managed database dependency is detected, includes a DB template in templates[] and makes ap:web depend on it"
+        },
+        {
+          "name": "build-request-required",
+          "description": "Writes build-request.json with mode=build-required"
+        },
+        {
+          "name": "required-env-guard",
+          "description": "Stops before AP generation when required runtime env values are unresolved"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     },
     {
       "id": 9,
       "prompt": "/brain-github-deploy spring-projects/spring-petclinic main with GITHUB_TOKEN provided by the sandbox",
-      "expected_output": "Builds the requested Java Spring Boot application branch, pushes a tagged GHCR image, writes a Brain Crossplane AP manifest, and returns the compact succeeded output JSON shape.",
+      "expected_output": "Builds the requested Java Spring Boot application branch, pushes a tagged GHCR image, writes a fixed GitHubDeployResponse with Brain Crossplane templates, and returns the fixed succeeded GitHubDeployResponse JSON shape.",
       "files": [],
       "assertions": [
-        {"name": "identifies-java", "description": "Correctly identifies the project as Java / Spring Boot"},
-        {"name": "identifies-web-service", "description": "Identifies this as a web application on port 8080"},
-        {"name": "resolves-branch-to-sha", "description": "Records the requested branch and a concrete commit SHA in build artifacts"},
-        {"name": "success-json-only", "description": "Final response is exactly {status,image,message,error} with status=succeeded and error=null"}
+        {
+          "name": "identifies-java",
+          "description": "Correctly identifies the project as Java / Spring Boot"
+        },
+        {
+          "name": "identifies-web-service",
+          "description": "Identifies this as a web application on port 8080"
+        },
+        {
+          "name": "resolves-branch-to-sha",
+          "description": "Records the requested branch and a concrete commit SHA in build artifacts"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "/brain-github-deploy an app repository that uses @aws-sdk/client-s3 and PostgreSQL with GITHUB_TOKEN provided by the sandbox",
+      "expected_output": "Builds the project image, detects both database and S3-compatible object storage dependencies, and returns a GitHubDeployResponse containing ap:web plus dependency templates that can be applied in order.",
+      "files": [],
+      "assertions": [
+        {
+          "name": "detects-object-storage",
+          "description": "analysis.json includes object_storage=[\"s3\"] when S3 or MinIO client dependencies are detected"
+        },
+        {
+          "name": "generates-object-storage-template",
+          "description": "Response includes an object-storage template with apiVersion objectstorage.sealos.io/v1 and kind ObjectStorageBucket"
+        },
+        {
+          "name": "generates-db-template",
+          "description": "Response includes a DB template for the detected managed database"
+        },
+        {
+          "name": "orders-dependencies-before-app",
+          "description": "applyOrder and ap:web.dependsOn place DB and object-storage dependencies before the application AP"
+        },
+        {
+          "name": "response-json-only",
+          "description": "Final response is exactly one GitHubDeployResponse JSON object with apiVersion, kind, status, mode, image, templates, applyOrder, bindings, unresolvedInputs, and warnings"
+        }
       ]
     }
   ]
