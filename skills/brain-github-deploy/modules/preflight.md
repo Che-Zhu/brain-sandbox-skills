@@ -87,7 +87,18 @@ Report but do not stop:
 
 `kubectl` and `buildctl` become blockers before Phase 4 because the expected successful output is a GHCR image push.
 
-`GITHUB_TOKEN` is used for GHCR push credentials. Use normal git clone/fetch behavior for public repositories; only use tokenized clone URLs if private repository access explicitly requires it, and never log such URLs.
+`GITHUB_TOKEN` is used for GHCR push credentials and for resolving the publishing owner. Use normal git clone/fetch behavior for public repositories; only use tokenized clone URLs if private repository access explicitly requires it, and never log such URLs.
+
+Resolve token metadata early with:
+
+```bash
+GHCR_PREFLIGHT_JSON=$(node "<SKILL_DIR>/../k8s-buildkit-job/scripts/check-ghcr-token.mjs" \
+  --token-env GITHUB_TOKEN \
+  --require-scope write:packages)
+TOKEN_LOGIN=$(printf '%s' "$GHCR_PREFLIGHT_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>process.stdout.write(JSON.parse(s).login || ""))')
+```
+
+Record the resolved login as `PROJECT.registry_owner`. Normalize it to lowercase only when building image paths. Do not print the token value or tokenized URLs.
 
 ### 2.3 Explicit Non-Requirements
 
@@ -154,10 +165,11 @@ PROJECT.github_url
 PROJECT.repo_name
 PROJECT.branch
 PROJECT.commit_sha
+PROJECT.registry_owner
 PROJECT.source_mode
 ```
 
-Resolve `PROJECT.github_url` from the explicit `Repository` input first, then `REPO_URL`, then the local `origin` remote when it is a GitHub URL. Parse `owner/repo` from that GitHub URL. Resolve `PROJECT.branch` from the explicit branch input first, then the current workspace branch. Resolve `PROJECT.commit_sha` to the checked-out commit. That metadata is reused in image naming and build traceability.
+Resolve `PROJECT.github_url` from the explicit `Repository` input first, then `REPO_URL`, then the local `origin` remote when it is a GitHub URL. Parse source `owner/repo` from that GitHub URL and preserve its original casing for traceability. Resolve `PROJECT.branch` from the explicit branch input first, then the current workspace branch. Resolve `PROJECT.commit_sha` to the checked-out commit. Resolve `PROJECT.registry_owner` from the GitHub `/user.login` for `GITHUB_TOKEN`; that login, not the source repository owner, is reused in default image naming.
 
 ### 3.3 Read README
 
@@ -184,6 +196,7 @@ At the end of preflight, present:
 - resolved working directory
 - source mode: current workspace or cloned GitHub URL
 - detected GitHub repository, branch, and ref
+- resolved GHCR package owner from `GITHUB_TOKEN` login
 - whether assessment can run
 - whether sandbox helpers like `kubectl` and `GITHUB_TOKEN` are present
 - whether the BuildKit phase will use the active sandbox namespace and current service account
@@ -197,6 +210,7 @@ Preflight summary:
   - Project: /path/to/repo
   - Source mode: current-workspace
   - GitHub repo: owner/repo
+  - GHCR owner: token-login
   - Branch: main
   - Source ref: <commit sha>
   - Node.js: ready

@@ -87,12 +87,14 @@ Signals:
 - `insufficient_scope`
 - `failed to push`
 - `unexpected status from HEAD request to https://ghcr.io`
+- `GHCR package ... is private; GHCR package must be public`
 
 Action:
 
 - Confirm `target_image` starts with `ghcr.io/<owner>/<package>:<tag>`.
 - Confirm `GITHUB_TOKEN` has `write:packages`.
 - Confirm package owner permissions allow publishing.
+- Confirm the pushed package visibility is public. If `ensure-ghcr-public.mjs` reports private, internal, unknown, or not found through GitHub's public package endpoint, make the package public in GHCR or configure a target image under an owner whose token can publish public packages.
 
 ## kubernetes
 

@@ -5,7 +5,7 @@
     "executor_model": "claude-opus-4-6",
     "analyzer_model": "claude-opus-4-6",
     "timestamp": "2026-03-12T06:00:00Z",
-    "evals_run": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "evals_run": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     "runs_per_configuration": 1
   },
   "runs": [
@@ -456,6 +456,29 @@
         {"text": "produces-structured-report", "passed": true, "evidence": "Detailed report with K8s readiness analysis"}
       ],
       "notes": []
+    },
+    {
+      "eval_id": 10,
+      "eval_name": "token-owned-shiprepo",
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": null,
+        "passed": 0,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": null,
+        "tokens": null,
+        "errors": 0
+      },
+      "expectations": [
+        {"text": "preserves-source-repo", "passed": null, "evidence": "Pending rerun: source repo should remain labring/ShipRepo"},
+        {"text": "token-owned-image", "passed": null, "evidence": "Pending rerun: image should default to ghcr.io/braindeploybot/shiprepo:prepare-<sha> for BrainDeployBot token"},
+        {"text": "lowercase-package", "passed": null, "evidence": "Pending rerun: ShipRepo should normalize to shiprepo in GHCR"},
+        {"text": "public-ghcr-required", "passed": null, "evidence": "Pending rerun: build-request and build-result should both record public visibility"},
+        {"text": "does-not-leak-token", "passed": null, "evidence": "Pending rerun"}
+      ],
+      "notes": ["Added with the token-owned public GHCR contract; benchmark metrics need a fresh run."]
     }
   ],
   "run_summary": {

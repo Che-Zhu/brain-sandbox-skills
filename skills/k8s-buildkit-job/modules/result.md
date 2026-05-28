@@ -10,6 +10,15 @@ Write `.sealos/build-result.json` after every run.
 
 ## Success
 
+Before writing a successful result, verify the pushed container package is public:
+
+```bash
+node "$SKILL_DIR/scripts/ensure-ghcr-public.mjs" \
+  --image "$TARGET_IMAGE"
+```
+
+If the package is private, internal, missing, or cannot be checked through GitHub's public package endpoint, write a failed result with `--error-phase push` and an actionable message. Do not return success for a non-public GHCR package.
+
 For a successful build:
 
 ```bash

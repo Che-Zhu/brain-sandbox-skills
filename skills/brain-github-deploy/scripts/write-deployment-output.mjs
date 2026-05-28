@@ -2,4 +2,6 @@
 
 import { main } from './write-brain-deploy-response.mjs'
 
-main()
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main()
+}

@@ -5,6 +5,32 @@ import fs from 'fs'
 import path from 'path'
 
 const DEFAULT_COMPOSITION = 'aps-deployment-ingress-go-templating'
+const MANAGED_DB_CONFIG = {
+  postgres: {
+    engine: 'postgresql',
+    suffix: 'postgresql',
+    composition: 'dbs-postgresql-kubeblocks-go-templating',
+    secretName: (name) => `${name}-conn-credential`,
+  },
+  mysql: {
+    engine: 'mysql',
+    suffix: 'mysql',
+    composition: 'dbs-mysql-kubeblocks-go-templating',
+    secretName: (name) => `${name}-conn-credential`,
+  },
+  mongodb: {
+    engine: 'mongodb',
+    suffix: 'mongodb',
+    composition: 'dbs-mongodb-kubeblocks-go-templating',
+    secretName: (name) => `${name}-mongodb-account-root`,
+  },
+  redis: {
+    engine: 'redis',
+    suffix: 'redis',
+    composition: 'dbs-redis-kubeblocks-go-templating',
+    secretName: (name) => `${name}-redis-account-default`,
+  },
+}
 
 function usage() {
   console.error([
@@ -64,6 +90,12 @@ function repoNameFromAnalysis(analysis) {
   return String(repoName).split('/').filter(Boolean).pop() || repoName
 }
 
+function nameWithSuffix(base, suffix) {
+  const reserved = suffix.length + 1
+  const trimmedBase = sanitizeDnsLabel(base).slice(0, Math.max(1, 63 - reserved)).replace(/-+$/g, '')
+  return sanitizeDnsLabel(`${trimmedBase}-${suffix}`)
+}
+
 function quoteYaml(value) {
   const s = String(value)
   if (/^[A-Za-z0-9_.:/@+-]+$/.test(s) && !['true', 'false', 'null'].includes(s)) {
@@ -108,19 +140,142 @@ function normalizeEnvValue(value) {
   return ''
 }
 
-function deriveEnv(analysis, config) {
+function secretKeyEnv(name, secretName, key) {
+  return {
+    name,
+    valueFrom: {
+      secretKeyRef: {
+        name: secretName,
+        key,
+      },
+    },
+  }
+}
+
+function databaseEnvEntries(database, includeDatabaseUrl) {
+  const secretName = database.secretName
+  switch (database.engine) {
+    case 'postgresql': {
+      const entries = [
+        secretKeyEnv('POSTGRES_HOST', secretName, 'host'),
+        secretKeyEnv('POSTGRES_PORT', secretName, 'port'),
+        secretKeyEnv('POSTGRES_USERNAME', secretName, 'username'),
+        secretKeyEnv('POSTGRES_PASSWORD', secretName, 'password'),
+      ]
+      if (includeDatabaseUrl) {
+        entries.push({
+          name: 'DATABASE_URL',
+          value: 'postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/postgres',
+        })
+      }
+      return entries
+    }
+    case 'mysql': {
+      const entries = [
+        secretKeyEnv('MYSQL_HOST', secretName, 'host'),
+        secretKeyEnv('MYSQL_PORT', secretName, 'port'),
+        secretKeyEnv('MYSQL_USERNAME', secretName, 'username'),
+        secretKeyEnv('MYSQL_PASSWORD', secretName, 'password'),
+      ]
+      if (includeDatabaseUrl) {
+        entries.push({
+          name: 'DATABASE_URL',
+          value: 'mysql://$(MYSQL_USERNAME):$(MYSQL_PASSWORD)@$(MYSQL_HOST):$(MYSQL_PORT)/mysql',
+        })
+      }
+      return entries
+    }
+    case 'mongodb': {
+      const entries = [
+        { name: 'MONGODB_HOST', value: `${database.name}-mongodb` },
+        { name: 'MONGODB_PORT', value: '27017' },
+        secretKeyEnv('MONGODB_USERNAME', secretName, 'username'),
+        secretKeyEnv('MONGODB_PASSWORD', secretName, 'password'),
+        { name: 'MONGODB_URI', value: 'mongodb://$(MONGODB_USERNAME):$(MONGODB_PASSWORD)@$(MONGODB_HOST):$(MONGODB_PORT)' },
+      ]
+      if (includeDatabaseUrl) {
+        entries.push({
+          name: 'DATABASE_URL',
+          value: 'mongodb://$(MONGODB_USERNAME):$(MONGODB_PASSWORD)@$(MONGODB_HOST):$(MONGODB_PORT)',
+        })
+      }
+      return entries
+    }
+    case 'redis':
+      return [
+        { name: 'REDIS_HOST', value: `${database.name}-redis` },
+        { name: 'REDIS_PORT', value: '6379' },
+        secretKeyEnv('REDIS_USERNAME', secretName, 'username'),
+        secretKeyEnv('REDIS_PASSWORD', secretName, 'password'),
+        { name: 'REDIS_URL', value: 'redis://:$(REDIS_PASSWORD)@$(REDIS_HOST):$(REDIS_PORT)' },
+      ]
+    default:
+      return []
+  }
+}
+
+function deriveManagedDatabases(analysis, context) {
+  const databases = []
+  const seen = new Set()
+
+  for (const detected of analysis.databases || []) {
+    const dbConfig = MANAGED_DB_CONFIG[detected]
+    if (!dbConfig || seen.has(dbConfig.engine)) continue
+    seen.add(dbConfig.engine)
+
+    const name = nameWithSuffix(context.name, dbConfig.suffix)
+    databases.push({
+      name,
+      namespace: context.namespace,
+      projectName: context.projectName,
+      engine: dbConfig.engine,
+      composition: dbConfig.composition,
+      quota: 'xs',
+      replicas: 1,
+      exposeNodePort: false,
+      secretName: dbConfig.secretName(name),
+    })
+  }
+
+  const primary = databases.find((database) => database.engine !== 'redis') || null
+  return databases.map((database) => ({
+    ...database,
+    env: databaseEnvEntries(database, primary?.name === database.name),
+  }))
+}
+
+function deriveEnv(analysis, config, providedEnv = []) {
   const env = []
   const envOverrides = config.env_overrides || {}
   const missing = []
 
+  function upsertEnv(entry) {
+    const index = env.findIndex((candidate) => candidate.name === entry.name)
+    if (index >= 0) {
+      env[index] = entry
+      return
+    }
+    env.push(entry)
+  }
+
+  for (const entry of providedEnv) {
+    if (!Object.prototype.hasOwnProperty.call(envOverrides, entry.name)) {
+      upsertEnv(entry)
+    }
+  }
+
   for (const [name, meta] of Object.entries(analysis.env_vars || {})) {
     if (Object.prototype.hasOwnProperty.call(envOverrides, name)) {
-      env.push({ name, value: normalizeEnvValue(envOverrides[name]) })
+      upsertEnv({ name, value: normalizeEnvValue(envOverrides[name]) })
+      continue
+    }
+
+    if (env.some((entry) => entry.name === name)) {
       continue
     }
 
     if (Object.prototype.hasOwnProperty.call(meta, 'default')) {
-      env.push({ name, value: normalizeEnvValue(meta.default) })
+      upsertEnv({ name, value: normalizeEnvValue(meta.default) })
       continue
     }
 
@@ -131,7 +286,7 @@ function deriveEnv(analysis, config) {
 
   for (const [name, value] of Object.entries(envOverrides)) {
     if (!env.some((entry) => entry.name === name)) {
-      env.push({ name, value: normalizeEnvValue(value) })
+      upsertEnv({ name, value: normalizeEnvValue(value) })
     }
   }
 
@@ -139,7 +294,7 @@ function deriveEnv(analysis, config) {
     throw new Error(`Missing required env values: ${missing.join(', ')}`)
   }
 
-  return env.sort((a, b) => a.name.localeCompare(b.name))
+  return env
 }
 
 function defaultProbes(port) {
@@ -163,14 +318,17 @@ function defaultProbes(port) {
 
 function requireSucceededBuild(buildResult) {
   if (buildResult.status !== 'succeeded') {
-    throw new Error(`Brain AP manifest requires succeeded build-result, got ${buildResult.status || 'unknown'}`)
+    throw new Error(`Brain Crossplane bundle requires succeeded build-result, got ${buildResult.status || 'unknown'}`)
   }
   if (buildResult.mode !== 'build-required') {
-    throw new Error(`Brain AP manifest requires build-result mode=build-required, got ${buildResult.mode || 'unknown'}`)
+    throw new Error(`Brain Crossplane bundle requires build-result mode=build-required, got ${buildResult.mode || 'unknown'}`)
   }
   const image = buildResult.image?.image_ref
-  if (typeof image !== 'string' || !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(image)) {
-    throw new Error(`Brain AP manifest requires a tagged ghcr.io image, got ${image || 'missing'}`)
+  if (typeof image !== 'string' || !/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+:[^\s:]+$/.test(image)) {
+    throw new Error(`Brain Crossplane bundle requires a tagged lowercase ghcr.io image, got ${image || 'missing'}`)
+  }
+  if (buildResult.image?.visibility !== 'public') {
+    throw new Error('Brain Crossplane bundle requires a public GHCR image')
   }
   return image
 }
@@ -186,7 +344,7 @@ export function deriveBrainApOptions(analysis, buildResult, config = {}) {
   const port = Number(brain.port || config.port || analysis.port)
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Brain AP manifest requires a valid port, got ${port || 'missing'}`)
+    throw new Error(`Brain Crossplane bundle requires a valid AP port, got ${port || 'missing'}`)
   }
 
   const publicAccess = brain.public_access !== false && Boolean(region)
@@ -202,6 +360,7 @@ export function deriveBrainApOptions(analysis, buildResult, config = {}) {
   }
 
   const resources = brain.resources || {}
+  const databases = deriveManagedDatabases(analysis, { name, namespace, projectName })
 
   return {
     name,
@@ -212,9 +371,10 @@ export function deriveBrainApOptions(analysis, buildResult, config = {}) {
     port,
     imagePullPolicy: brain.image_pull_policy || 'Always',
     platformAddresses: publicAccess ? [{ id: platformAddressId, port }] : [],
-    env: deriveEnv(analysis, config),
+    env: deriveEnv(analysis, config, databases.flatMap((database) => database.env)),
     probes: brain.probes || defaultProbes(port),
     replicas,
+    databases,
     requests: {
       cpu: resources.requests?.cpu || '200m',
       memory: resources.requests?.memory || '204Mi',
@@ -224,6 +384,36 @@ export function deriveBrainApOptions(analysis, buildResult, config = {}) {
       memory: resources.limits?.memory || '2048Mi',
     },
   }
+}
+
+export function buildBrainDbManifest(database) {
+  const lines = [
+    'apiVersion: example.crossplane.io/v1',
+    'kind: DB',
+    'metadata:',
+    `  name: ${quoteYaml(database.name)}`,
+  ]
+
+  if (database.namespace) {
+    lines.push(`  namespace: ${quoteYaml(database.namespace)}`)
+  }
+
+  lines.push(
+    'spec:',
+    '  crossplane:',
+    '    compositionRef:',
+    `      name: ${quoteYaml(database.composition)}`,
+    `  engine: ${quoteYaml(database.engine)}`,
+    `  quota: ${quoteYaml(database.quota)}`,
+    `  replicas: ${database.replicas}`,
+    `  exposeNodePort: ${database.exposeNodePort ? 'true' : 'false'}`,
+  )
+
+  if (database.projectName) {
+    lines.push(`  projectName: ${quoteYaml(database.projectName)}`)
+  }
+
+  return lines.join('\n')
 }
 
 export function buildBrainApManifest(options) {
@@ -278,10 +468,15 @@ export function buildBrainApManifest(options) {
   if (options.env.length > 0) {
     lines.push('    env:')
     for (const entry of options.env) {
-      lines.push(
-        `      - name: ${quoteYaml(entry.name)}`,
-        `        value: ${quoteYamlString(entry.value)}`,
-      )
+      lines.push(`      - name: ${quoteYaml(entry.name)}`)
+      if (entry.valueFrom) {
+        lines.push(
+          '        valueFrom:',
+          indentedYamlObject(entry.valueFrom, 10),
+        )
+      } else {
+        lines.push(`        value: ${quoteYamlString(entry.value)}`)
+      }
     }
   }
 
@@ -305,6 +500,15 @@ export function buildBrainApManifest(options) {
   return `${lines.join('\n')}`
 }
 
+export function buildBrainCrossplaneBundle(options) {
+  const docs = [
+    ...(options.databases || []).map((database) => buildBrainDbManifest(database)),
+    buildBrainApManifest(options),
+  ]
+
+  return `${docs.map((doc) => doc.trimEnd()).join('\n---\n')}\n`
+}
+
 function main() {
   try {
     const args = parseArgs(process.argv.slice(2))
@@ -312,7 +516,7 @@ function main() {
     const buildResultFile = requireArg(args, 'build-result')
     const outFile = requireArg(args, 'out')
     const config = readOptionalJson(args.config)
-    const manifest = buildBrainApManifest(
+    const manifest = buildBrainCrossplaneBundle(
       deriveBrainApOptions(readJson(analysisFile), readJson(buildResultFile), config),
     )
 

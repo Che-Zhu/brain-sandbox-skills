@@ -322,9 +322,9 @@ function validateAnalysisSemantics(data, errors) {
 function validateConfigSemantics(data, errors) {
   if (
     typeof data.target_image === 'string' &&
-    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.target_image)
+    !/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+:[^\s:]+$/.test(data.target_image)
   ) {
-    pushError(errors, '$.target_image', 'must be a tagged ghcr.io image reference')
+    pushError(errors, '$.target_image', 'must be a tagged lowercase ghcr.io image reference')
   }
 }
 
@@ -356,9 +356,25 @@ function validateBuildRequestSemantics(data, errors) {
 
   if (
     typeof image.target_image === 'string' &&
-    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(image.target_image)
+    !/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+:[^\s:]+$/.test(image.target_image)
   ) {
-    pushError(errors, '$.image.target_image', 'must be a tagged ghcr.io image reference')
+    pushError(errors, '$.image.target_image', 'must be a tagged lowercase ghcr.io image reference')
+  }
+
+  if (image.visibility !== 'public') {
+    pushError(errors, '$.image.visibility', 'must be public so Brain deployments can pull the image without source-owner package permissions')
+  }
+
+  if (typeof image.registry_owner !== 'string' || image.registry_owner.length === 0) {
+    pushError(errors, '$.image.registry_owner', 'must record the GITHUB_TOKEN login used as the GHCR package owner')
+  }
+
+  if (
+    typeof image.target_image === 'string' &&
+    typeof image.registry_owner === 'string' &&
+    image.target_image.split('/')[1] !== image.registry_owner.toLowerCase()
+  ) {
+    pushError(errors, '$.image.registry_owner', 'must match the owner segment of image.target_image')
   }
 
   if (!isSafeRelativePath(build.context_path)) {
@@ -378,7 +394,7 @@ function validateBuildRequestSemantics(data, errors) {
   }
 
   if (typeof source.repo !== 'string' || source.repo.length === 0) {
-    pushError(errors, '$.source.repo', 'must be set so image naming and build traceability can use owner/repo metadata')
+    pushError(errors, '$.source.repo', 'must be set so build traceability can use source owner/repo metadata')
   }
 
   if (typeof source.branch !== 'string' || source.branch.length === 0) {
@@ -409,9 +425,13 @@ function validateBuildResultSemantics(data, errors) {
 
   if (
     typeof data.image?.image_ref === 'string' &&
-    !/^ghcr\.io\/[^\s:]+\/[^\s:]+:[^\s:]+$/.test(data.image.image_ref)
+    !/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+:[^\s:]+$/.test(data.image.image_ref)
   ) {
-    pushError(errors, '$.image.image_ref', 'must be a tagged ghcr.io image reference')
+    pushError(errors, '$.image.image_ref', 'must be a tagged lowercase ghcr.io image reference')
+  }
+
+  if (data.image?.visibility !== 'public') {
+    pushError(errors, '$.image.visibility', 'must be public after the GHCR visibility check')
   }
 
   if (typeof data.source?.branch !== 'string' || data.source.branch.length === 0) {
@@ -467,6 +487,29 @@ function validateDeliveryManifestSemantics(data, errors) {
   }
 }
 
+function validateDeploymentTemplates(data, errors) {
+  const apTemplates = data.templates.filter((entry) => (
+    entry.manifest?.apiVersion === 'example.crossplane.io/v1' &&
+    entry.manifest?.kind === 'AP'
+  ))
+
+  if (apTemplates.length === 0) {
+    pushError(errors, '$.templates', 'must include an example.crossplane.io/v1 AP template')
+    return
+  }
+
+  if (data.templates.some((entry) => entry.manifest?.kind === 'Template' || entry.manifest?.apiVersion === 'app.sealos.io/v1')) {
+    pushError(errors, '$.templates', 'must not include legacy Sealos Template resources')
+  }
+
+  if (
+    typeof data.image?.ref === 'string' &&
+    !apTemplates.some((entry) => entry.manifest?.spec?.input?.image === data.image.ref)
+  ) {
+    pushError(errors, '$.templates', 'must include the deployment image in an AP spec.input.image field')
+  }
+}
+
 function validateDeploymentOutputSemantics(data, errors) {
   if (data.status === 'succeeded') {
     if (
@@ -479,6 +522,8 @@ function validateDeploymentOutputSemantics(data, errors) {
     if (data.error !== null) {
       pushError(errors, '$.error', 'must be null when status is succeeded')
     }
+
+    validateDeploymentTemplates(data, errors)
   }
 
   if (data.status === 'failed') {

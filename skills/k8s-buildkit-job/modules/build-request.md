@@ -25,6 +25,8 @@ If `mode` is `build-required`, require:
 - `source.branch`
 - `source.ref`
 - `image.target_image`
+- `image.visibility = "public"`
+- `image.registry_owner`
 - `build.context_path`
 - `build.dockerfile_path`
 
@@ -45,6 +47,10 @@ Stop if `source.work_dir` is missing, not absolute, or not readable from the san
 This MVP supports `ghcr.io` output only.
 
 If `image.target_image` does not start with `ghcr.io/`, stop and explain that other registries need additional auth handling.
+
+`image.target_image` does not need to match `source.repo`. The expected default from `brain-github-deploy` uses the GitHub login resolved from `GITHUB_TOKEN` as the GHCR owner and the source repo leaf as a lowercased package name. Preserve `source.repo` for traceability.
+
+If `image.visibility` is not `public`, stop. Brain deployments require the pushed GHCR package to be public.
 
 ## Dockerfile Path Semantics
 

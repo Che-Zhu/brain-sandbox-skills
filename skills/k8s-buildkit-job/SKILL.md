@@ -1,7 +1,7 @@
 ---
 name: k8s-buildkit-job
 description: Run a temporary BuildKit daemon in the active Kubernetes sandbox namespace, then use sandbox-local buildctl to send the local build context and push a GHCR image. Use after brain-github-deploy writes .sealos/build-request.json, or when creating, debugging, or inspecting sandbox BuildKit builds based on moby/buildkit buildkitd and buildctl.
-compatibility: Requires kubectl access through the sandbox-provided kubeconfig and service account. The sandbox identity must be able to create Jobs, Services, and Secrets in the active namespace. Requires buildctl in the sandbox runtime. Requires GITHUB_TOKEN for GHCR push. This MVP supports sandbox-local build contexts and GHCR image output only.
+compatibility: Requires kubectl access through the sandbox-provided kubeconfig and service account. The sandbox identity must be able to create Jobs, Services, and Secrets in the active namespace. Requires buildctl in the sandbox runtime. Requires GITHUB_TOKEN for GHCR push. This MVP supports sandbox-local build contexts and public GHCR image output only.
 metadata:
   author: labring
 ---
@@ -33,6 +33,7 @@ This skill does:
 - run `buildctl` from the sandbox against that BuildKit Service
 - send the sandbox-local context from `source.work_dir`
 - push `image.target_image` to GHCR
+- verify the pushed GHCR container package is public before reporting success
 - save logs under `~/.sealos/logs/`
 - write `.sealos/build-result.json`
 
@@ -40,7 +41,7 @@ This skill does not:
 
 - generate Dockerfiles
 - persist local workspaces as Kubernetes volumes or uploaded artifacts
-- modify `.sealos/crossplane/ap.yaml`
+- modify `.sealos/crossplane/resources.yaml`
 - deploy to Sealos
 - run or manage a persistent shared `buildkitd` service
 
@@ -53,6 +54,8 @@ Each build creates a fresh BuildKit daemon Job and ClusterIP Service in the acti
 Do not assume the namespace is `default`, and do not switch to an admin kubeconfig. Resolve the namespace from the active sandbox context or mounted service-account metadata, and carry the current service account onto the temporary Job so the workflow stays inside the caller's permissions.
 
 The build context comes from the sandbox path in `.sealos/build-request.json` (`source.type=sandbox-context`, `source.work_dir`, `build.context_path`, and `build.dockerfile_path`). Phase 3 generated files are consumed directly from the sandbox filesystem; they do not need to be pushed to a Git ref.
+
+`source.repo` is traceability only. It may be `labring/ShipRepo` while `image.target_image` is `ghcr.io/<token-login>/shiprepo:prepare-<sha>`. Do not rewrite the image owner back to the source repository owner.
 
 ## Quick Start
 
@@ -83,6 +86,7 @@ Scripts live in `scripts/` within this skill directory:
 | --- | --- | --- |
 | `resolve-kube-context.mjs` | `node resolve-kube-context.mjs [--namespace <ns>]` | Resolve the active namespace, kube context, current pod name, and current service account from the sandbox environment |
 | `check-ghcr-token.mjs` | `node check-ghcr-token.mjs --token-env GITHUB_TOKEN --require-scope write:packages` | Verify that the injected GitHub token can publish to GHCR before starting a build |
+| `ensure-ghcr-public.mjs` | `node ensure-ghcr-public.mjs --image <ghcr.io/owner/package:tag>` | Verify the pushed GHCR container package is publicly visible before writing a succeeded result |
 | `generate-job.mjs` | `node generate-job.mjs --request <file> --namespace <ns> --job-name <name> --service-name <name> --registry-secret <name> [--service-account <name>]` | Generate a temporary buildkitd Job + Service YAML from `build-request.json` |
 | `write-result.mjs` | `node write-result.mjs --request <file> --status <status> --out <file> ...` | Write `.sealos/build-result.json` |
 

@@ -5,6 +5,7 @@ import { describe, it } from 'node:test'
 
 import {
   buildBrainApManifest,
+  buildBrainCrossplaneBundle,
   deriveBrainApOptions,
 } from './write-brain-crossplane-ap.mjs'
 
@@ -52,6 +53,7 @@ const buildResult = {
   image: {
     image_ref: 'ghcr.io/example/my-app:prepare-abcdef1',
     digest: null,
+    visibility: 'public',
   },
   source: {
     github_url: 'https://github.com/example/my-app',
@@ -72,7 +74,7 @@ const buildResult = {
 }
 
 describe('write-brain-crossplane-ap', () => {
-  it('derives a Brain AP manifest from analysis and BuildKit result', () => {
+  it('derives a Brain Crossplane bundle from analysis and BuildKit result', () => {
     const options = deriveBrainApOptions(analysis, buildResult, {
       brain: {
         namespace: 'ns-admin',
@@ -117,6 +119,66 @@ describe('write-brain-crossplane-ap', () => {
       () => deriveBrainApOptions(withRequiredEnv, buildResult, {}),
       /Missing required env values: DATABASE_URL/,
     )
+  })
+
+  it('includes managed DB claims before the AP when databases are detected', () => {
+    const options = deriveBrainApOptions({
+      ...analysis,
+      databases: ['postgres', 'redis'],
+      env_vars: {
+        DATABASE_URL: { category: 'required' },
+        REDIS_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      brain: {
+        namespace: 'ns-admin',
+        project_name: 'demo-project',
+      },
+    })
+
+    const yaml = buildBrainCrossplaneBundle(options)
+
+    assert.match(yaml, /kind: DB\nmetadata:\n  name: my-app-postgresql/)
+    assert.match(yaml, /name: dbs-postgresql-kubeblocks-go-templating/)
+    assert.match(yaml, /engine: postgresql/)
+    assert.match(yaml, /kind: DB\nmetadata:\n  name: my-app-redis/)
+    assert.match(yaml, /name: dbs-redis-kubeblocks-go-templating/)
+    assert.match(yaml, /engine: redis/)
+    assert.match(yaml, /---\napiVersion: example\.crossplane\.io\/v1\nkind: AP/)
+    assert.match(yaml, /name: POSTGRES_PASSWORD\n        valueFrom:\n          secretKeyRef:\n            name: my-app-postgresql-conn-credential\n            key: password/)
+    assert.match(yaml, /name: DATABASE_URL\n        value: "postgresql:\/\/\$\(POSTGRES_USERNAME\):\$\(POSTGRES_PASSWORD\)@\$\(POSTGRES_HOST\):\$\(POSTGRES_PORT\)\/postgres"/)
+    assert.match(yaml, /name: REDIS_URL\n        value: "redis:\/\/:\$\(REDIS_PASSWORD\)@\$\(REDIS_HOST\):\$\(REDIS_PORT\)"/)
+    assert.equal(yaml.indexOf('name: POSTGRES_PASSWORD') < yaml.indexOf('name: DATABASE_URL'), true)
+    assert.equal(yaml.indexOf('name: REDIS_PASSWORD') < yaml.indexOf('name: REDIS_URL'), true)
+  })
+
+  it('fails when the build image visibility was not verified as public', () => {
+    assert.throws(
+      () => deriveBrainApOptions(analysis, {
+        ...buildResult,
+        image: { ...buildResult.image, visibility: 'private' },
+      }, {}),
+      /requires a public GHCR image/,
+    )
+  })
+
+  it('lets env_overrides replace generated database environment variables', () => {
+    const options = deriveBrainApOptions({
+      ...analysis,
+      databases: ['postgres'],
+      env_vars: {
+        DATABASE_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      env_overrides: {
+        DATABASE_URL: 'postgres://manual.example/db',
+      },
+    })
+
+    const yaml = buildBrainCrossplaneBundle(options)
+
+    assert.match(yaml, /name: DATABASE_URL\n        value: "postgres:\/\/manual\.example\/db"/)
+    assert.doesNotMatch(yaml, /DATABASE_URL\n        value: "postgresql:\/\/\$\(POSTGRES_USERNAME\)/)
   })
 
   it('quotes string-like scalar fields that Brain AP schema requires as strings', () => {

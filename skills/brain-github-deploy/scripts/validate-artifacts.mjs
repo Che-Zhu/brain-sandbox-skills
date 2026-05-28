@@ -70,6 +70,8 @@ function validateBrainApManifest(workDir) {
 
   const raw = fs.readFileSync(file, 'utf-8')
   const errors = []
+  const docs = parseYamlDocumentKinds(raw)
+  const apDocs = docs.filter((doc) => doc.apiVersion === 'example.crossplane.io/v1' && doc.kind === 'AP')
 
   for (const [pattern, message] of [
     [/^apiVersion:\s*example\.crossplane\.io\/v1$/m, 'must use apiVersion example.crossplane.io/v1'],
@@ -121,8 +123,8 @@ if (args[0] === '--dir') {
     ...validateArtifactFile(kind, file),
   }))
   const missing = missingRequiredArtifacts(resolvedWorkDir)
-  const brainApResults = validateBrainApManifest(resolvedWorkDir)
-  const allResults = [...results, ...missing, ...brainApResults]
+  const brainCrossplaneResults = validateBrainCrossplaneBundle(resolvedWorkDir)
+  const allResults = [...results, ...missing, ...brainCrossplaneResults]
 
   printAndExit({
     valid: allResults.every((entry) => entry.valid),

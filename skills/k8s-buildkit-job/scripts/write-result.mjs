@@ -75,10 +75,14 @@ function resolveImage(request, status) {
     throw new Error('status=skipped is only valid for mode=reuse-image')
   }
 
+  if (request.image.visibility !== 'public') {
+    throw new Error('image.visibility must be public for mode=build-required')
+  }
+
   return request.image.target_image
 }
 
-function buildResult(request, args) {
+export function buildResult(request, args) {
   const status = requireArg(args, 'status')
   if (!STATUSES.has(status)) {
     throw new Error(`Invalid status: ${status}`)
@@ -104,6 +108,7 @@ function buildResult(request, args) {
     image: {
       image_ref: imageRef,
       digest: args.digest || null,
+      visibility: request.image?.visibility || null,
     },
     source: {
       github_url: source.github_url || null,
@@ -158,4 +163,6 @@ function main() {
   }
 }
 
-main()
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main()
+}

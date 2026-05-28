@@ -1,7 +1,7 @@
 ---
 name: brain-github-deploy
-description: Use when Brain invokes "/brain-github-deploy" for a GitHub repository branch, or when maintaining Brain's internal GitHub deployment workflow that produces Brain Crossplane AP artifacts. This is Brain-only and not a direct end-user command.
-compatibility: git is required. Node.js 18+ is recommended for helper scripts. buildctl, kubectl, and a GitHub token with GHCR package write access are required when the pipeline must push a deployment image. Build-time Kubernetes access must come from the sandbox-provided kubeconfig and current service account in the active namespace. This version does not require Sealos auth prompts, local Docker daemon access, or direct deploy access.
+description: Use when Brain invokes "/brain-github-deploy" for a GitHub repository branch, or when maintaining Brain's internal GitHub deployment workflow that produces Brain Crossplane YAML bundle artifacts. This is Brain-only and not a direct end-user command.
+compatibility: git is required. Node.js 18+ is recommended for helper scripts. buildctl, kubectl, and a GitHub token with GHCR package write access are required when the pipeline must push a deployment image. The GHCR package owner is the GitHub login resolved from GITHUB_TOKEN, and successful images must be public. Build-time Kubernetes access must come from the sandbox-provided kubeconfig and current service account in the active namespace. This version does not require Sealos auth prompts, local Docker daemon access, or direct deploy access.
 metadata:
   author: labring
 ---
@@ -26,7 +26,11 @@ This skill expects Brain to provide these inputs:
 
 The token may be supplied as the `GITHUB_TOKEN` environment variable instead of being printed in the prompt. Never echo, log, persist, or include the token in generated artifacts.
 
-`repository` is required for image naming and traceability. `branch` is required for source checkout and must be resolved to a concrete commit SHA before writing build artifacts. `github_token` is required when the skill must push a new GHCR image.
+`repository` is required for source checkout and traceability. `branch` is required for source checkout and must be resolved to a concrete commit SHA before writing build artifacts. `github_token` is required when the skill must push a new GHCR image.
+
+Resolve the GitHub login behind `github_token` with the GHCR preflight helper and use that login as the default GHCR package owner. For example, deploying source repository `labring/ShipRepo` with a token whose `/user.login` is `BrainDeployBot` must produce an image like `ghcr.io/braindeploybot/shiprepo:prepare-<sha>`, while artifacts still record `source.repo = "labring/ShipRepo"`. Do not default image ownership to the source repository owner unless `.sealos/config.json.target_image` explicitly asks for that and the token can publish there.
+
+All successful GHCR deployment images must be public. If the pushed container package is not public after the build, the pipeline must fail before writing a succeeded deployment output.
 
 ## Output Contract
 
@@ -107,7 +111,7 @@ It does not:
 - switch region, workspace, or namespace
 - build or push images locally
 - deploy directly to Sealos
-- apply the Brain AP claim
+- apply the Brain Crossplane bundle
 
 ## kubectl Safety Rules
 
@@ -121,7 +125,7 @@ If any future phase or downstream skill uses `kubectl`, it must use the sandbox-
 
 This is the internal Brain invocation shape. Do not present it as a user-facing command. Brain may pass `repository` as `owner/repo`, `https://github.com/owner/repo`, or a git SSH URL. Checkout the requested `branch` into a sandbox-local working directory before pipeline execution. When the current workspace is already the target repository and branch, use that sandbox-local path instead of recloning.
 
-The downstream BuildKit executor builds from the sandbox-local filesystem in `source.work_dir`. Repository, branch, and ref fields are recorded for traceability and image naming, but the build does not pull Dockerfiles from GitHub at execution time.
+The downstream BuildKit executor builds from the sandbox-local filesystem in `source.work_dir`. Repository, branch, and ref fields are recorded for traceability, while default image ownership comes from the resolved `GITHUB_TOKEN` login. The build does not pull Dockerfiles from GitHub at execution time.
 
 ## Quick Start
 

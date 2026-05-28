@@ -61,7 +61,7 @@ Supported keys:
   "base_image": "node:20-slim",
   "env_overrides": { "NODE_ENV": "production" },
   "skip_phases": ["assess", "crossplane"],
-  "target_image": "ghcr.io/owner/repo:prepare-tag",
+  "target_image": "ghcr.io/token-login/repo:prepare-tag",
   "brain": {
     "name": "my-app",
     "namespace": "default",
@@ -285,14 +285,16 @@ This phase replaces local image build and push with build-request generation plu
 Choose the target image in this order:
 
 1. `.sealos/config.json.target_image`
-2. `ghcr.io/<owner>/<repo>:prepare-<short-commit-sha>` from the resolved `Repository` and `COMMIT_SHA`
+2. `ghcr.io/<token-login>/<normalized-source-repo>:prepare-<short-commit-sha>` from the resolved `GITHUB_TOKEN` login, resolved source repository, and `COMMIT_SHA`
 
 The selected target must:
 
 - start with `ghcr.io/`
-- include `owner/repo`
+- use the token login as the default owner, lowercased for the image path
+- use a lowercased, GHCR-safe source repo leaf as the package name
 - include an explicit tag
 - not include the GitHub token or any other credential material
+- be public after the push
 
 ### 4.2 Write build-request.json
 
@@ -313,7 +315,9 @@ Write `.sealos/build-request.json`:
   "mode": "build-required",
   "image": {
     "image_ref": null,
-    "target_image": "ghcr.io/owner/repo:prepare-<tag>"
+    "target_image": "ghcr.io/<token-login>/<normalized-source-repo>:prepare-<tag>",
+    "visibility": "public",
+    "registry_owner": "<lowercase-token-login>"
   },
   "build": {
     "context_path": "<context path, e.g. . or site>",
@@ -335,6 +339,18 @@ Important:
 - `source.work_dir`, `build.context_path`, and `build.dockerfile_path` must point to readable sandbox-local build inputs
 - `source.branch` must preserve the requested branch or ref
 - `source.ref` must be the resolved 40-character commit SHA
+- `image.registry_owner` must be the lowercase GitHub login resolved from `GITHUB_TOKEN`
+- `image.visibility` must be `public`
+
+Use the helper to avoid source-owner/publish-owner drift:
+
+```bash
+node "<SKILL_DIR>/scripts/resolve-target-image.mjs" \
+  --repository "<GITHUB_URL>" \
+  --token-login "<TOKEN_LOGIN>" \
+  --commit-sha "<COMMIT_SHA>" \
+  ${TARGET_IMAGE:+--target-image "$TARGET_IMAGE"}
+```
 
 ### 4.3 Resolve build-result.json
 
@@ -366,6 +382,7 @@ Expected output:
 
 Stop the pipeline if `.sealos/build-result.json.status` is `failed`.
 Stop the pipeline if `.sealos/build-result.json.status` is anything other than `succeeded`; the final success contract requires a pushed GHCR image.
+Stop the pipeline if `.sealos/build-result.json.image.visibility` is not `public`; Brain must not return success for an image that cannot be pulled publicly.
 
 ## Phase 5: Generate Brain Templates
 

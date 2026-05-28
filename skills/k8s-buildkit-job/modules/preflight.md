@@ -79,7 +79,7 @@ node "$SKILL_DIR/scripts/check-ghcr-token.mjs" \
   --require-scope write:packages
 ```
 
-Stop if `GITHUB_TOKEN` is missing or the response headers do not include `write:packages`. Do this before creating the BuildKit Job so GHCR auth failures are caught in preflight instead of after a long build.
+Stop if `GITHUB_TOKEN` is missing or the response headers do not include `write:packages`. Capture the returned `login` for callers that need to derive the GHCR package owner from the token. Do this before creating the BuildKit Job so GHCR auth failures are caught in preflight instead of after a long build.
 
 ## Step 5: Record Capability Summary
 
@@ -93,6 +93,7 @@ Report:
 - kubectl command shape, without credentials
 - whether `buildctl` exists
 - whether `GITHUB_TOKEN` passed scope preflight
+- the resolved GitHub login for the token, but never the token value
 - whether Job, Service, and Secret creation are allowed
 - whether `build-request.json` exists
 

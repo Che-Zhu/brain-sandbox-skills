@@ -89,8 +89,11 @@ function validateBuildRequest(request) {
     throw new Error(`Only source.type=sandbox-context is supported, got ${sourceType}`)
   }
   if (!targetImage) throw new Error('image.target_image is required')
-  if (!String(targetImage).startsWith('ghcr.io/')) {
-    throw new Error(`Only ghcr.io target images are supported, got ${targetImage}`)
+  if (!/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+:[^\s:]+$/.test(String(targetImage))) {
+    throw new Error(`Only tagged lowercase ghcr.io target images are supported, got ${targetImage}`)
+  }
+  if (request.image?.visibility !== 'public') {
+    throw new Error('image.visibility must be public')
   }
 
   const normalizedWorkDir = assertSafeAbsolutePath(workDir, 'source.work_dir')

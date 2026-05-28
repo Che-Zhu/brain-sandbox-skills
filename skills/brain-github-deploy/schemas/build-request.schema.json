@@ -73,7 +73,9 @@
       "additionalProperties": false,
       "required": [
         "image_ref",
-        "target_image"
+        "target_image",
+        "visibility",
+        "registry_owner"
       ],
       "properties": {
         "image_ref": {
@@ -87,6 +89,14 @@
             { "type": "string", "minLength": 1 },
             { "type": "null" }
           ]
+        },
+        "visibility": {
+          "type": "string",
+          "const": "public"
+        },
+        "registry_owner": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },

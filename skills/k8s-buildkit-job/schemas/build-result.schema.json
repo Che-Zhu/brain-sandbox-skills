@@ -42,7 +42,8 @@
       "additionalProperties": false,
       "required": [
         "image_ref",
-        "digest"
+        "digest",
+        "visibility"
       ],
       "properties": {
         "image_ref": {
@@ -59,6 +60,10 @@
               "type": "null"
             }
           ]
+        },
+        "visibility": {
+          "type": "string",
+          "const": "public"
         }
       }
     },
