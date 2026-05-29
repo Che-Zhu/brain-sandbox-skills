@@ -398,9 +398,10 @@ Key rules:
 - set `ap:web.manifest.spec.input.network.privatePort` from `.sealos/config.json.brain.port`, `.sealos/config.json.port`, or `analysis.json.port`
 - set `ap:web.manifest.spec.input.network.platformAddresses` only when Brain public access is enabled and a routing domain is available
 - set `ap:web.manifest.metadata.labels.region` from `.sealos/config.json.brain.region` when public access is expected
-- set `ap:web.manifest.spec.input.env` from `analysis.json.env_vars` plus `.sealos/config.json.env_overrides`; if required env values remain missing, set `mode=needs_input` and list them in `unresolvedInputs`
+- set `ap:web.manifest.spec.input.env` from generated managed-database connection env, `analysis.json.env_vars`, and `.sealos/config.json.env_overrides`; if required env values remain missing after database env generation and overrides, set `mode=needs_input` and list them in `unresolvedInputs`
 - set conservative fixed replicas and resources under `ap:web.manifest.spec.resource.replicaStrategy`, `spec.resource.requests`, and `spec.resource.limits`
 - auto-generate Brain `DB` templates for detected managed databases (`postgres`, `mysql`, `mongodb`, `redis`) unless equivalent templates are already supplied
+- generate matched database URL env vars such as `DATABASE_URL`, `POSTGRES_PRISMA_URL`, `MYSQL_URL`, `MONGODB_URI`, or `REDIS_URL` in the AP manifest from the managed DB connection secret; keep ambiguous generic names like `DB_URL` unresolved when multiple primary databases exist
 - auto-generate an `objectstorage.sealos.io/v1` `ObjectStorageBucket` template for detected S3-compatible object storage unless disabled or explicitly supplied
 - put dependency resources such as DB claims, object storage bucket resources, object storage AP service templates, Project claims, Tasks, DEs, or Notifs in additional `templates[]` entries, not inside the AP manifest
 - put resource graph metadata in response-level `applyOrder`, `templates[].dependsOn`, and `bindings`; never put those fields inside `templates[].manifest`
