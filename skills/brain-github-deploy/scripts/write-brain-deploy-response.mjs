@@ -95,19 +95,225 @@ function normalizeEnvValue(value) {
   return ''
 }
 
-function deriveEnv(analysis, config) {
+function secretKeyEnv(name, secretName, key) {
+  return {
+    name,
+    valueFrom: {
+      secretKeyRef: {
+        name: secretName,
+        key,
+      },
+    },
+  }
+}
+
+function upsertEnvEntry(env, entry) {
+  const index = env.findIndex((candidate) => candidate.name === entry.name)
+  if (index >= 0) {
+    env[index] = entry
+    return
+  }
+  env.push(entry)
+}
+
+function normalizeDbEngine(engine) {
+  switch (engine) {
+    case 'postgres':
+    case 'postgresql':
+      return 'postgres'
+    case 'mysql':
+      return 'mysql'
+    case 'mongodb':
+    case 'mongo':
+      return 'mongodb'
+    case 'redis':
+      return 'redis'
+    default:
+      return null
+  }
+}
+
+function dbSecretName(resource) {
+  switch (resource.engine) {
+    case 'postgres':
+    case 'mysql':
+      return `${resource.name}-conn-credential`
+    case 'mongodb':
+      return `${resource.name}-mongodb-account-root`
+    case 'redis':
+      return `${resource.name}-redis-account-default`
+    default:
+      return `${resource.name}-conn-credential`
+  }
+}
+
+function databaseResources(templates) {
+  return templates
+    .filter((entry) => entry.kind === 'DB')
+    .map((entry) => {
+      const engine = normalizeDbEngine(entry.manifest.spec?.engine)
+      if (!engine) return null
+      const name = entry.manifest.metadata?.name || entry.name
+      return {
+        id: entry.id,
+        name,
+        engine,
+        secretName: dbSecretName({ engine, name }),
+      }
+    })
+    .filter(Boolean)
+}
+
+const GENERIC_DATABASE_URL_ENVS = new Set([
+  'DATABASE_URL',
+  'DB_URL',
+  'DB_CONNECTION_STRING',
+  'DATABASE_DSN',
+  'DB_DSN',
+])
+
+const ENGINE_URL_ENVS = {
+  postgres: new Set([
+    'POSTGRES_URL',
+    'POSTGRES_DATABASE_URL',
+    'POSTGRES_PRISMA_URL',
+    'POSTGRES_URL_NON_POOLING',
+    'POSTGRESQL_URL',
+    'POSTGRESQL_DATABASE_URL',
+    'PG_URL',
+    'PG_DATABASE_URL',
+  ]),
+  mysql: new Set([
+    'MYSQL_URL',
+    'MYSQL_DATABASE_URL',
+    'MYSQL_CONNECTION_STRING',
+  ]),
+  mongodb: new Set([
+    'MONGODB_URI',
+    'MONGODB_URL',
+    'MONGO_URI',
+    'MONGO_URL',
+  ]),
+  redis: new Set([
+    'REDIS_URL',
+    'REDIS_CONNECTION_STRING',
+  ]),
+}
+
+function engineForEnvName(name, resources) {
+  const upperName = String(name || '').toUpperCase()
+  for (const [engine, names] of Object.entries(ENGINE_URL_ENVS)) {
+    if (names.has(upperName)) return engine
+  }
+
+  if (!GENERIC_DATABASE_URL_ENVS.has(upperName)) return null
+
+  const primaryDatabases = resources.filter((resource) => resource.engine !== 'redis')
+  return primaryDatabases.length === 1 ? primaryDatabases[0].engine : null
+}
+
+function baseDatabaseEnv(resource) {
+  const secretName = resource.secretName
+  switch (resource.engine) {
+    case 'postgres':
+      return [
+        secretKeyEnv('POSTGRES_HOST', secretName, 'host'),
+        secretKeyEnv('POSTGRES_PORT', secretName, 'port'),
+        secretKeyEnv('POSTGRES_USERNAME', secretName, 'username'),
+        secretKeyEnv('POSTGRES_PASSWORD', secretName, 'password'),
+      ]
+    case 'mysql':
+      return [
+        secretKeyEnv('MYSQL_HOST', secretName, 'host'),
+        secretKeyEnv('MYSQL_PORT', secretName, 'port'),
+        secretKeyEnv('MYSQL_USERNAME', secretName, 'username'),
+        secretKeyEnv('MYSQL_PASSWORD', secretName, 'password'),
+      ]
+    case 'mongodb':
+      return [
+        { name: 'MONGODB_HOST', value: `${resource.name}-mongodb` },
+        { name: 'MONGODB_PORT', value: '27017' },
+        secretKeyEnv('MONGODB_USERNAME', secretName, 'username'),
+        secretKeyEnv('MONGODB_PASSWORD', secretName, 'password'),
+      ]
+    case 'redis':
+      return [
+        { name: 'REDIS_HOST', value: `${resource.name}-redis` },
+        { name: 'REDIS_PORT', value: '6379' },
+        secretKeyEnv('REDIS_USERNAME', secretName, 'username'),
+        secretKeyEnv('REDIS_PASSWORD', secretName, 'password'),
+      ]
+    default:
+      return []
+  }
+}
+
+function databaseUrlValue(engine) {
+  switch (engine) {
+    case 'postgres':
+      return 'postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/postgres'
+    case 'mysql':
+      return 'mysql://$(MYSQL_USERNAME):$(MYSQL_PASSWORD)@$(MYSQL_HOST):$(MYSQL_PORT)/mysql'
+    case 'mongodb':
+      return 'mongodb://$(MONGODB_USERNAME):$(MONGODB_PASSWORD)@$(MONGODB_HOST):$(MONGODB_PORT)'
+    case 'redis':
+      return 'redis://:$(REDIS_PASSWORD)@$(REDIS_HOST):$(REDIS_PORT)'
+    default:
+      return null
+  }
+}
+
+function deriveDatabaseEnv(analysis, config, templates) {
+  const env = []
+  const envOverrides = config.env_overrides || {}
+  const resources = databaseResources(templates)
+
+  for (const [name, meta] of Object.entries(analysis.env_vars || {})) {
+    if (meta.category !== 'required') continue
+    if (Object.prototype.hasOwnProperty.call(envOverrides, name)) continue
+
+    const engine = engineForEnvName(name, resources)
+    if (!engine) continue
+
+    const resource = resources.find((entry) => entry.engine === engine)
+    const value = databaseUrlValue(engine)
+    if (!resource || !value) continue
+
+    for (const entry of baseDatabaseEnv(resource)) {
+      upsertEnvEntry(env, entry)
+    }
+    upsertEnvEntry(env, { name, value })
+  }
+
+  return env
+}
+
+function deriveEnv(analysis, config, providedEnv = []) {
   const env = []
   const envOverrides = config.env_overrides || {}
   const missing = []
 
+  for (const entry of providedEnv) {
+    if (Object.prototype.hasOwnProperty.call(envOverrides, entry.name)) {
+      upsertEnvEntry(env, { name: entry.name, value: normalizeEnvValue(envOverrides[entry.name]) })
+      continue
+    }
+
+    upsertEnvEntry(env, entry)
+  }
+
   for (const [name, meta] of Object.entries(analysis.env_vars || {})) {
     if (Object.prototype.hasOwnProperty.call(envOverrides, name)) {
-      env.push({ name, value: normalizeEnvValue(envOverrides[name]) })
+      upsertEnvEntry(env, { name, value: normalizeEnvValue(envOverrides[name]) })
+      continue
+    }
+
+    if (env.some((entry) => entry.name === name)) {
       continue
     }
 
     if (Object.prototype.hasOwnProperty.call(meta, 'default')) {
-      env.push({ name, value: normalizeEnvValue(meta.default) })
+      upsertEnvEntry(env, { name, value: normalizeEnvValue(meta.default) })
       continue
     }
 
@@ -124,12 +330,12 @@ function deriveEnv(analysis, config) {
 
   for (const [name, value] of Object.entries(envOverrides)) {
     if (!env.some((entry) => entry.name === name)) {
-      env.push({ name, value: normalizeEnvValue(value) })
+      upsertEnvEntry(env, { name, value: normalizeEnvValue(value) })
     }
   }
 
   return {
-    env: env.sort((a, b) => a.name.localeCompare(b.name)),
+    env,
     unresolvedInputs: missing,
   }
 }
@@ -371,7 +577,7 @@ function roleForKind(kind) {
   }
 }
 
-function buildAppTemplate(analysis, buildResult, config, dependencyIds) {
+function buildAppTemplate(analysis, buildResult, config, dependencyTemplates) {
   const brain = config.brain || {}
   const image = imageFromBuildResult(buildResult)
   if (!image) return null
@@ -389,7 +595,9 @@ function buildAppTemplate(analysis, buildResult, config, dependencyIds) {
   const publicAccess = brain.public_access !== false && Boolean(region)
   const platformAddressId = brain.platform_address_id || `pa_${sha(`${name}:${port}:${image}`, 12)}`
 
-  const { env, unresolvedInputs } = deriveEnv(analysis, config)
+  const dependencyIds = dependencyTemplates.map((entry) => entry.id)
+  const databaseEnv = deriveDatabaseEnv(analysis, config, dependencyTemplates)
+  const { env, unresolvedInputs } = deriveEnv(analysis, config, databaseEnv)
 
   const manifest = {
     apiVersion: 'example.crossplane.io/v1',
@@ -486,8 +694,7 @@ export function buildGitHubDeployResponse(analysis, buildResult, config = {}) {
     ...generatedDbTemplates,
     ...generatedObjectStorage.templates,
   ]
-  const dependencyIds = dependencyTemplates.map((entry) => entry.id)
-  const appResult = buildAppTemplate(analysis, buildResult, config, dependencyIds)
+  const appResult = buildAppTemplate(analysis, buildResult, config, dependencyTemplates)
   const templates = appResult?.template ? [...dependencyTemplates, appResult.template] : dependencyTemplates
   const unresolvedInputs = [
     ...(appResult?.unresolvedInputs || []),

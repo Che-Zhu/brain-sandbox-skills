@@ -199,6 +199,156 @@ describe('write-brain-deploy-response', () => {
     assert.deepEqual(response.applyOrder, ['db:postgres', 'ap:web'])
   })
 
+  it('satisfies required Postgres URL env vars from the generated DB claim', () => {
+    const response = buildGitHubDeployResponse({
+      ...analysis,
+      env_vars: {
+        POSTGRES_PRISMA_URL: { category: 'required' },
+        AUTH_SECRET: { category: 'required' },
+      },
+    }, buildResult, {
+      brain: {
+        namespace: 'apps',
+        project_name: 'demo-project',
+      },
+    })
+
+    const app = response.templates.find((entry) => entry.id === 'ap:web')
+    const env = app.manifest.spec.input.env
+
+    assert.equal(response.mode, 'needs_input')
+    assert.deepEqual(response.unresolvedInputs.map((entry) => entry.name), ['AUTH_SECRET'])
+    assert.deepEqual(env.find((entry) => entry.name === 'POSTGRES_HOST'), {
+      name: 'POSTGRES_HOST',
+      valueFrom: {
+        secretKeyRef: {
+          name: 'my-app-postgres-conn-credential',
+          key: 'host',
+        },
+      },
+    })
+    assert.deepEqual(env.find((entry) => entry.name === 'POSTGRES_PRISMA_URL'), {
+      name: 'POSTGRES_PRISMA_URL',
+      value: 'postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/postgres',
+    })
+    assert.ok(
+      env.findIndex((entry) => entry.name === 'POSTGRES_PASSWORD') <
+        env.findIndex((entry) => entry.name === 'POSTGRES_PRISMA_URL'),
+    )
+  })
+
+  it('satisfies required Redis and Postgres env vars from matching DB claims', () => {
+    const response = buildGitHubDeployResponse({
+      ...analysis,
+      databases: ['postgres', 'redis'],
+      env_vars: {
+        DATABASE_URL: { category: 'required' },
+        REDIS_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      brain: {
+        namespace: 'apps',
+      },
+    })
+
+    const app = response.templates.find((entry) => entry.id === 'ap:web')
+    const env = app.manifest.spec.input.env
+
+    assert.equal(response.mode, 'deployable')
+    assert.deepEqual(response.unresolvedInputs, [])
+    assert.deepEqual(env.find((entry) => entry.name === 'DATABASE_URL'), {
+      name: 'DATABASE_URL',
+      value: 'postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@$(POSTGRES_HOST):$(POSTGRES_PORT)/postgres',
+    })
+    assert.deepEqual(env.find((entry) => entry.name === 'REDIS_URL'), {
+      name: 'REDIS_URL',
+      value: 'redis://:$(REDIS_PASSWORD)@$(REDIS_HOST):$(REDIS_PORT)',
+    })
+    assert.ok(
+      env.findIndex((entry) => entry.name === 'POSTGRES_PASSWORD') <
+        env.findIndex((entry) => entry.name === 'DATABASE_URL'),
+    )
+    assert.ok(
+      env.findIndex((entry) => entry.name === 'REDIS_PASSWORD') <
+        env.findIndex((entry) => entry.name === 'REDIS_URL'),
+    )
+  })
+
+  it('keeps ambiguous generic database URLs unresolved when multiple primary databases exist', () => {
+    const response = buildGitHubDeployResponse({
+      ...analysis,
+      databases: ['postgres', 'mysql'],
+      env_vars: {
+        DB_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      brain: {
+        namespace: 'apps',
+      },
+    })
+
+    const app = response.templates.find((entry) => entry.id === 'ap:web')
+    const envNames = app.manifest.spec.input.env?.map((entry) => entry.name) || []
+
+    assert.equal(response.mode, 'needs_input')
+    assert.deepEqual(response.unresolvedInputs.map((entry) => entry.name), ['DB_URL'])
+    assert.equal(envNames.includes('DB_URL'), false)
+  })
+
+  it('lets env_overrides replace generated database URL env vars', () => {
+    const response = buildGitHubDeployResponse({
+      ...analysis,
+      env_vars: {
+        POSTGRES_PRISMA_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      env_overrides: {
+        POSTGRES_PRISMA_URL: 'postgres://manual.example/db',
+      },
+      brain: {
+        namespace: 'apps',
+      },
+    })
+
+    const app = response.templates.find((entry) => entry.id === 'ap:web')
+    const env = app.manifest.spec.input.env
+
+    assert.equal(response.mode, 'deployable')
+    assert.deepEqual(response.unresolvedInputs, [])
+    assert.deepEqual(env.find((entry) => entry.name === 'POSTGRES_PRISMA_URL'), {
+      name: 'POSTGRES_PRISMA_URL',
+      value: 'postgres://manual.example/db',
+    })
+  })
+
+  it('keeps overridden database component env vars before generated URL env vars', () => {
+    const response = buildGitHubDeployResponse({
+      ...analysis,
+      env_vars: {
+        POSTGRES_PRISMA_URL: { category: 'required' },
+      },
+    }, buildResult, {
+      env_overrides: {
+        POSTGRES_HOST: 'manual-postgres.internal',
+      },
+      brain: {
+        namespace: 'apps',
+      },
+    })
+
+    const app = response.templates.find((entry) => entry.id === 'ap:web')
+    const env = app.manifest.spec.input.env
+
+    assert.deepEqual(env.find((entry) => entry.name === 'POSTGRES_HOST'), {
+      name: 'POSTGRES_HOST',
+      value: 'manual-postgres.internal',
+    })
+    assert.ok(
+      env.findIndex((entry) => entry.name === 'POSTGRES_HOST') <
+        env.findIndex((entry) => entry.name === 'POSTGRES_PRISMA_URL'),
+    )
+  })
+
   it('auto-generates an object storage template for detected S3-compatible storage', () => {
     const response = buildGitHubDeployResponse({
       ...analysis,

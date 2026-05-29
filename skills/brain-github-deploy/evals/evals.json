@@ -221,7 +221,7 @@
         },
         {
           "name": "generates-db-template",
-          "description": "When a managed database dependency is detected, includes a DB template in templates[] and makes ap:web depend on it"
+          "description": "When a managed database dependency is detected, includes a DB template in templates[], makes ap:web depend on it, and satisfies matching required database URL env vars from the generated DB connection secret"
         },
         {
           "name": "build-request-required",
@@ -229,7 +229,7 @@
         },
         {
           "name": "required-env-guard",
-          "description": "Stops before AP generation when required runtime env values are unresolved"
+          "description": "Leaves only required runtime env values unresolved when they cannot be supplied by generated dependency resources, defaults, or env_overrides"
         },
         {
           "name": "response-json-only",

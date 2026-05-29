@@ -92,7 +92,7 @@ On failure, set `status` to `"failed"`, set `image.ref` to `null`, use a concise
 
 `templates[].manifest` is the only Crossplane/Kubernetes resource body. It must be a valid Brain claim such as `apiVersion: example.crossplane.io/v1`, `kind: AP|DB|Project|DE|EntryPoint|Task|Notif`, or an explicitly supported platform resource such as `objectstorage.sealos.io/v1` `ObjectStorageBucket` plus safe Kubernetes `Secret`/`ConfigMap` support resources when required. Do not put `id`, `dependsOn`, `bindings`, or other API envelope fields inside `manifest`.
 
-Detected managed databases (`postgres`, `mysql`, `mongodb`, `redis`) are generated as Brain `DB` claim templates before `ap:web`. Detected S3-compatible object storage is generated as an `ObjectStorageBucket` template before `ap:web`; object-storage service templates such as MinIO or RustFS can still be supplied explicitly through `brain.templates` as AP template claims when the project needs to deploy the storage service itself.
+Detected managed databases (`postgres`, `mysql`, `mongodb`, `redis`) are generated as Brain `DB` claim templates before `ap:web`. Required database URL env vars that can be matched to those DB claims are generated in `ap:web.manifest.spec.input.env` from the DB connection secret instead of being listed in `unresolvedInputs`. Detected S3-compatible object storage is generated as an `ObjectStorageBucket` template before `ap:web`; object-storage service templates such as MinIO or RustFS can still be supplied explicitly through `brain.templates` as AP template claims when the project needs to deploy the storage service itself.
 
 This version of `brain-github-deploy` is a sandbox-first workflow:
 
